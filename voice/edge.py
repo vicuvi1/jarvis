@@ -16,7 +16,6 @@ from collections.abc import Callable
 from contextlib import aclosing
 
 import aiohttp
-import av
 import edge_tts
 import numpy as np
 from loguru import logger
@@ -28,6 +27,7 @@ from voice.online_voice import (
     GAP_TIMEOUT,
     SAMPLE_RATE,
     FirstAudioTimeout,
+    Mp3Decoder,
     Online,
     OnlineVoice,
     Refused,
@@ -79,24 +79,6 @@ class Slower(TimeoutError):
 class LocalReplayFrame(TTSSpeakFrame):
     """Speak an already written phrase again with the local voice (after the online voice cut it).
     Only text: no command, tool, model request or yes is ever run again."""
-
-
-class Mp3Decoder:
-    """MP3 bytes in, 16-bit mono PCM at 24 kHz out, piece by piece."""
-
-    def __init__(self):
-        self.codec = av.CodecContext.create("mp3", "r")
-        self.resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
-
-    def feed(self, data: bytes | None) -> bytes:
-        pcm = []
-        for packet in self.codec.parse(data):
-            for frame in self.codec.decode(packet):
-                pcm += [part.to_ndarray().tobytes() for part in self.resampler.resample(frame)]
-        if data is None:
-            for frame in self.codec.decode(None):
-                pcm += [part.to_ndarray().tobytes() for part in self.resampler.resample(frame)]
-        return b"".join(pcm)
 
 
 def without_silence(pcm: bytes) -> bytes:
@@ -443,6 +425,7 @@ class EdgeFirst:
     second: EdgeVoice | None = None
     second_for: Callable[[str], bool] = staticmethod(lambda text: False)
     online_only = False
+    speaks_both = False  # the voice on this PC speaks the other language of both_languages too (Supertonic)
     online: Online | None = None  # edge-tts's server; the other voices know their own
     # (context_id, text, category, replay): a phrase the user may have heard only in part, or
     # not at all. Called once per affected phrase; text stays in memory only.
@@ -564,7 +547,7 @@ class EdgeFirst:
         """Whether the local voice makes the first phrase of a reply too. Not when it may not speak or another
         online voice is next, for a phrase made ahead of time, or for words it can't say well."""
         return (not self.online_only and not context_id.startswith("warm-up") and not self.next_online(voice, text)
-                and not (self.second and self.second_for(text)))
+                and (self.speaks_both or not (self.second and self.second_for(text))))
 
     def _within(self, voice: OnlineVoice, pieces, text: str, first: bool, local: HeadStart | None):
         """The voice's pieces, given up when they start too late for a voice that waits behind it."""

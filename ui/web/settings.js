@@ -23,14 +23,6 @@ function fillTtsOptions(language, selected) {
   );
   if (!options.some(([key]) => key === selected)) selected = options[0][0];
   fillSelect($("tts"), options, selected);
-  showKokoroVoice();
-}
-
-function showKokoroVoice() {
-  const piper = $("tts").value === "piper";
-  $("kokoro-voice").hidden = piper;
-  $("piper-voice").hidden = !piper;
-  $("voice-row").hidden = piper && $("language").value !== "en";
 }
 
 /* The one microphone choice, in every place that shows it. The one you picked is used whenever it
@@ -142,7 +134,7 @@ async function showVoiceRoute() {
 
 function showEdgeVoice() {
   const language = $("language").value;
-  $("edge-voice-row").hidden = $("edge-how").hidden = !voiceOrder.includes("edge") || !["en", "ro"].includes(language);
+  $("edge-voice-row").hidden = $("edge-how").hidden = !["en", "ro"].includes(language);
   $("edge-voice").hidden = language !== "en";
   $("edge-voice-ro").hidden = language !== "ro";
 }
@@ -160,19 +152,20 @@ async function showProfile() {
 }
 
 /* A preview speaks with what the fields show and saves nothing; only calibrating saves first. */
-const PREVIEW_BUTTONS = ["cloud-sample", "preview-voice", "preview-backup", "calibrate", "cartesia-preview"];
-const DRAFT_KEYS = ["voice_order", "edge_voice", "edge_voice_ro", "edge_rate", "edge_pitch", "speech_chunking", "cartesia_voice", "cartesia_voice_ro"];
-/* order: hear these voices instead of the ones in the user's order; message: where it says what happened */
-async function soundCheck(calibrate, cloud = false, backup = false, order = null, message = $("sound-check")) {
+const PREVIEW_BUTTONS = ["cloud-sample", "calibrate"];
+const DRAFT_KEYS = ["voice_order", "edge_voice", "edge_voice_ro", "edge_rate", "edge_pitch", "speech_chunking", "cartesia_voice", "cartesia_voice_ro",
+  "tts", "kokoro_voice", "piper_voice", "voice_room"];
+const voiceDraft = () => Object.fromEntries(DRAFT_KEYS.map((key) => [key, SAVED_BY_ITSELF[key][1]($(SAVED_BY_ITSELF[key][0]))]));
+
+async function soundCheck(calibrate, cloud = false) {
+  const message = cloud ? $("booth-note") : $("sound-check");
   if (calibrate) await saveSettings();
   for (const id of PREVIEW_BUTTONS) $(id).disabled = true;
   $("stop-check").hidden = false;
-  message.textContent = backup ? "Preparing the backup voice..." : "Preparing the selected voice...";
-  const draft = Object.fromEntries(DRAFT_KEYS.map((key) => [key, SAVED_BY_ITSELF[key][1]($(SAVED_BY_ITSELF[key][0]))]));
-  if (order) draft.voice_order = order;
+  message.textContent = "Preparing the selected voice...";
   try {
     const result = await window.pywebview.api.sound_check(
-      $("language").value, $("tts").value, chosenVoice(), calibrate, $("pronunciations").value, cloud, draft, backup);
+      $("language").value, $("tts").value, chosenVoice(), calibrate, $("pronunciations").value, cloud, voiceDraft());
     message.textContent = result.message || result.error;
     if (calibrate) await showProfile();
   } catch {
@@ -198,7 +191,7 @@ function fillSettings() {
   fillTtsOptions(state.settings.language, state.settings.tts);
   fillSelect($("kokoro-voice"), Object.entries(state.kokoro_voices), state.settings.kokoro_voice);
   fillSelect($("piper-voice"), Object.entries(state.piper_voices), state.settings.piper_voice);
-  showKokoroVoice();
+  voiceRoom.showLocal();
   if (state.settings.voice_order?.length) state.voice_order = state.settings.voice_order;
   showVoiceOrder(state.voice_order);
   fillCartesiaVoices();
@@ -252,7 +245,7 @@ const SAVED_BY_ITSELF = {
   voice_order: ["voice-order", () => voiceOrder], cartesia_voice: ["cartesia-voice", picked], cartesia_voice_ro: ["cartesia-voice-ro", picked],
   edge_voice: ["edge-voice", picked], edge_voice_ro: ["edge-voice-ro", picked],
   edge_rate: ["edge-rate", (node) => signed(node.value, "%")], edge_pitch: ["edge-pitch", (node) => signed(node.value, "Hz")],
-  tts: ["tts", picked], kokoro_voice: ["kokoro-voice", picked], piper_voice: ["piper-voice", picked],
+  voice_room: ["voice-pane", () => voiceRoom.knobs()], tts: ["tts", picked], kokoro_voice: ["kokoro-voice", picked], piper_voice: ["piper-voice", picked],
   speech_chunking: ["speech-chunking", picked], pronunciations: ["pronunciations", picked], custom_words: ["custom-words", picked],
   dictation_key: ["dictation-key", picked], dictation_cleanup: ["dictation-cleanup", ticked],
   explain_key: ["explain-key", picked], stop_key: ["stop-key", picked],
@@ -307,7 +300,12 @@ function settingsStatus(value) {
   settingsSaved(voiceRestarts ? undefined : "Saved. Jarvis is ready again.");
 }
 
-for (const [key, [id]] of Object.entries(SAVED_BY_ITSELF)) document.getElementById(id).addEventListener("change", () => saveSoon(key));
+// The voice room has other fields too (a key): only a turned knob saves it
+for (const [key, [id]] of Object.entries(SAVED_BY_ITSELF)) {
+  document.getElementById(id).addEventListener("change", (event) => {
+    if (key !== "voice_room" || event.target.dataset.knob) saveSoon(key);
+  });
+}
 
 /* A side panel takes the keyboard when it opens and gives it back to what opened it. It is
    not a modal dialog, so focus is not trapped in it. */
@@ -441,7 +439,7 @@ async function openSettings(tab = "basics") {
   await Promise.all([
     loadSettingValues(), loadMicrophones(), refreshPerformance(), loadPlugins(), renderPrefs(), renderModelExtras(),
     loadSection($("corrections"), () => corrections(), renderCorrections, { what: "What you taught Jarvis" }),
-    loadSection($("cartesia-more"), () => prefs("cartesia"), showCartesia, { what: "Cartesia's voice" }),
+    loadSection($("voice-list"), () => prefs("room"), voiceRoom.show, { what: "The voices" }),
     loadSection($("providers"), () => providers(), renderProviders, { what: "Your services" }),
     loadSection($("mcp-servers"), () => mcp_servers(), renderMcpServers, { what: "The tool servers" }),
   ]);

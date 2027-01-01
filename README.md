@@ -139,9 +139,9 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   if `DEEPGRAM_API_KEY` is set), voice, mic gain, and plugins. What you change is saved by itself, and the
   line at the bottom says so when the voice has to start again.
 - Voice: **edge-tts** (Microsoft's online voices, default `en-US-BrianMultilingualNeural`) speaks first, with
-  the local voice below as an automatic fallback (see "Online voice (edge-tts)"). Settings → Voice puts the voices in
-  your order: which one speaks first, second and third. **Cartesia** can be one of them (see "Cartesia's voice").
-- Local voice: **Kokoro** (default) or **Piper**. Kokoro sounds more natural but starts speaking about
+  the local voice below as an automatic fallback (see "Online voice (edge-tts)"). Settings → **Voice room** is where you
+  pick, tune and compare voices and put them in your order (see "The voice room").
+- Local voice: **Kokoro** (default), **Supertonic** (English and Romanian) or **Piper**. Kokoro sounds more natural but starts speaking about
   0.55 s later on a CPU (Piper ~0.1 s, Kokoro ~0.65 s for the first words). Kokoro has US and
   UK voices and is English-only: in other languages Jarvis uses Piper. Its model (~120 MB with
   the voices) downloads the first time you pick it.
@@ -876,9 +876,35 @@ Claude Haiku, which can call plugin tools; risky tools ask for a yes first):
 
 ## Voice and hologram settings
 
+### The voice room
+
+Settings → **Voice room**. Pick a voice on the left, turn its knobs on the right, write a sentence and press **Play**. The
+last five takes stay to compare ("Play again"), each with the time until its first sound; **Use this one** makes Jarvis
+speak like that take. What you change counts from the next answer on, without a restart (only another model on this PC
+starts the voice again).
+
+| Voice | What it costs | What you can turn |
+|---|---|---|
+| The voice on this PC: Kokoro, Supertonic, Piper | free, works without internet | voice, your own mix of two Kokoro voices, speed, pauses, warmth |
+| Microsoft's online voice (edge-tts) | free, no key | voice, speed, pitch |
+| ElevenLabs | free: about 20,000 letters a month, no card | voice, speed, steadiness, expression |
+| Speechify | free: 500,000 letters a month, no card | voice, speed |
+| Cartesia | free: 20,000 credits a month | voice, speed, mood |
+| Microsoft Azure | free tier F0: 500,000 letters a month; Azure may ask for a card | voice, speed, pitch |
+| Amazon Polly | free: 1 million letters a month for 12 months | voice, speed |
+| OpenAI | paid by use | voice, how it should speak in your own words |
+
+- **Keys**: paste one, Jarvis checks it (which uses nothing of the free amount) and keeps it in the Windows Credential
+  Manager. Paste another one any time, or remove it. Amazon wants two parts: the access key ID and the secret.
+- **Free only** (Azure and Amazon could send a bill; on by default): Jarvis counts the letters it sends and stops 5 % early.
+  What you use elsewhere isn't counted. The others only stop when their free amount is over.
+- **Supertonic** (400 MB, downloaded the first time you use it) speaks English and Romanian with the same voice, on this PC.
+- A voice that can't speak (no internet, a refused key, used up, too slow) hands the sentence to the next one in your order.
+- Where the free amounts were read, and when: `documentation/voices.md`.
+
 ### Cartesia's voice
 
-A natural online voice (model `sonic-3.6`). Everything is in Settings → Voice → Cartesia's voice:
+A natural online voice (model `sonic-3.6`), in Settings → Voice room → Cartesia:
 
 1. Make a free account at [play.cartesia.ai](https://play.cartesia.ai) and stay on the **Free** plan (20,000 credits a
    month, about 27 minutes; one credit per letter; for personal use).
@@ -908,11 +934,11 @@ so you can still talk over Jarvis as before. What Jarvis says is sent to Microso
   of that reply (written to the log as `edge-tts failed (...)`). The next reply tries edge-tts
   again; after two failures in a row it waits two minutes first. A quick check of `speech.platform.bing.com` (≤ 0.5 s, in the background, at most every
   30 s) sends an offline PC straight to the local voice.
-- **Settings** (Settings → Voice → Jarvis's voice, saved in `data/jarvis.db`):
+- **Settings** (Settings → Voice room, saved in `data/jarvis.db`):
 
   | Setting | Values | Default |
   |---|---|---|
-  | `voice_order` | who speaks first, second, third: `cartesia`, `edge`, `openai` (with its key), `local` (nothing comes after it) | empty: what `tts_engine` says |
+  | `voice_order` | who speaks first, second, third: `edge`, `elevenlabs`, `speechify`, `cartesia`, `azure`, `polly`, `openai` (each with its key), `local` (nothing comes after it) | empty: what `tts_engine` says |
   | `tts_engine` | counts only while no order is saved: `auto` (edge-tts, local fallback), `edge` (online only, a failure is shown as an error), `kokoro` (local only, as before) | `auto` |
   | `edge_voice` | English voice, e.g. `en-GB-RyanNeural`, `en-US-AndrewNeural` | `en-US-BrianMultilingualNeural` |
   | `edge_voice_ro` | `ro-RO-EmilNeural` or `ro-RO-AlinaNeural`, used when the language is Romanian ("speak Romanian") | `ro-RO-EmilNeural` |
@@ -929,9 +955,8 @@ so you can still talk over Jarvis as before. What Jarvis says is sent to Microso
 - **Measure**: `.venv\Scripts\python.exe scripts\tts_latency.py` speaks one English and one
   Romanian sentence with each engine and prints the time to first audio (`--quiet` only measures).
 
-In Settings, preview Fast (Piper), Balanced (Kokoro int8), or Natural (full Kokoro)
-before saving. Both Kokoro choices are for English. The first use may download a
-model. Previews use a fixed local sample and pause voice commands.
+In the voice room, compare Fast (Piper), Balanced (Kokoro int8), Natural (full Kokoro) and Supertonic.
+Both Kokoro choices are for English. The first use may download a model. Jarvis doesn't listen while a take plays.
 
 Save a microphone selection first. With your usual output selected in Windows,
 choose **Calibrate microphone**. Follow the prompts for quiet, speech, short commands,

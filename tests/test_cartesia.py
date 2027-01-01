@@ -339,7 +339,6 @@ def test_an_order_has_each_voice_once_and_nothing_after_this_pc():
 def test_the_voices_are_made_in_the_users_order(monkeypatch):
     monkeypatch.delenv("TTS_ENGINE", raising=False)
     monkeypatch.setattr(speech_plan, "env_var", lambda name: KEY)
-    monkeypatch.setattr("voice.speech.env_var", lambda name: KEY if name == CARTESIA_KEY else None)
     edge = StandInEdge()
     for order in (["cartesia", "edge", "local"], ["edge", "cartesia", "local"], ["edge", "cartesia"]):
         plan = plan_speech(SETTINGS | {"voice_order": order})
@@ -357,7 +356,7 @@ def test_the_voices_are_made_in_the_users_order(monkeypatch):
 async def test_the_phone_uses_the_same_order(monkeypatch, on):
     asked = []
 
-    async def mp3(text, key, voice, language, timeout):
+    async def mp3(text, key, voice, language, timeout, knobs=None):
         asked.append((key, voice, language))
         if len(asked) > 1:
             raise UsedUp
@@ -368,7 +367,6 @@ async def test_the_phone_uses_the_same_order(monkeypatch, on):
 
     monkeypatch.delenv("TTS_ENGINE", raising=False)
     monkeypatch.setattr(speech_plan, "env_var", lambda name: KEY)
-    monkeypatch.setattr(phone_tts, "env_var", lambda name: KEY)
     monkeypatch.setattr(cartesia, "speak_mp3", mp3)
     monkeypatch.setattr(phone_tts, "_edge_mp3", edge)
     settings = SETTINGS | {"cartesia_voice": "one", "cartesia_voice_ro": "two", "both_languages": True}
@@ -389,12 +387,11 @@ async def test_the_phones_answer_counts_too(service, on):
 # The preview
 
 async def test_a_preview_says_who_spoke_and_why(service, on, monkeypatch):
-    def make_tts(language, name, local, online, online_only, chunking):
+    def make_tts(language, name, voice, online, online_only, chunking, local, both):
         return Voice(*online, online_only=online_only)
 
     monkeypatch.delenv("TTS_ENGINE", raising=False)
-    for module in ("voice.speech_plan", "voice.speech"):
-        monkeypatch.setattr(f"{module}.env_var", lambda name: KEY)
+    monkeypatch.setattr(speech_plan, "env_var", lambda name: KEY)
     monkeypatch.setattr(profiles, "make_tts", make_tts)
     draft = SETTINGS | {"voice_order": ["cartesia", "local"]}
     sound, _, heard = await profiles.preview(draft)
@@ -504,9 +501,15 @@ def browser():
 
 
 def voice_page(browser, card):
-    page, errors = open_page(browser, width=1440, height=900, reduced=True, answers={"prefs.cartesia": card, "sound_check": {
-        "message": "You heard Daniel, one of Cartesia's voices."}, "save_settings": initial_state()["settings"]}, state=initial_state())
-    page.evaluate("openSettings('voice')")
+    state = initial_state()
+    for place, one in card["places"].items():
+        state["room"]["places"][place] |= one
+    state["room"] |= {"order": card["order"]}
+    page, errors = open_page(browser, width=1440, height=900, reduced=True, answers={"prefs.cartesia": card,
+                             "save_settings": state["settings"]}, state=state)
+    page.evaluate("openSettings('room')")
+    page.wait_for_selector(".voice-item")
+    page.click('[data-voice="cartesia"]')
     page.wait_for_function("document.getElementById('cartesia-key-now').textContent !== ''")
     return page, errors
 
@@ -565,7 +568,7 @@ def test_the_order_is_changed_and_saved_on_the_page(browser):
     assert errors == []
 
 
-def test_free_only_the_day_and_the_preview(browser):
+def test_free_only_and_the_day(browser):
     used_up = CREDITS | {"left": 900, "used": 19100, "speaks": False}
     page, errors = voice_page(browser, WITH_KEY | {"credits": used_up})
     assert page.inner_text("#cartesia-left") == "Used up. Your next voice speaks until 31 January, then Cartesia is back."
@@ -575,15 +578,12 @@ def test_free_only_the_day_and_the_preview(browser):
     page.select_option("#cartesia-day", "4")
     page.wait_for_function("window.calls.some((call) => call[1] === 'cartesia' && call[2] === 'day')")
     assert calls(page, "prefs", "cartesia", "day")[-1][3] == 4
-    page.click("#cartesia-preview")
-    page.wait_for_function("document.getElementById('cartesia-heard').textContent.startsWith('You heard')")
-    assert calls(page, "sound_check")[-1][7]["voice_order"] == ["cartesia", "local"]
     assert errors == []
 
 
 def test_the_page_loads_nothing_when_the_card_is_late(browser):
     page, errors = open_page(browser, width=1024, height=768, reduced=True, answers={"prefs.cartesia": None}, state=initial_state())
-    page.evaluate("openSettings('voice')")
+    page.evaluate("openSettings('room')")
     page.wait_for_selector("#voice-order select")
     assert order_shown(page) == ["edge", "local"] and errors == []
 

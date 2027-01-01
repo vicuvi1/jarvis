@@ -4,6 +4,7 @@ from statistics import median
 
 from core import build
 from core.latency import ROUTE_TARGETS, useful_result
+from voice.speech_plan import PLACE_NAMES
 
 TRIAL = "growth_edge_trial"
 SAMPLES = 20
@@ -59,7 +60,7 @@ def sample(row, rule_id=SPEED, after=False):
     if rule_id == CLAUSE:
         start = row["answer_text_ms"]
         if (row["speech_chunking"] != ("first_clause" if after else "current")
-                or row["route"] != "model" or row["tts_engine"] not in ("edge", "cartesia", "openai")
+                or row["route"] != "model" or row["tts_engine"] not in PLACE_NAMES or row["tts_engine"] == "local"
                 or start is None or row["answer_synthesis_ms"] is None or end is None
                 or not start <= row["answer_synthesis_ms"] <= end):
             return None

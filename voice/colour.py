@@ -49,10 +49,11 @@ def pieces(text: str) -> list[tuple[str, float]]:
 
 
 def mood_voices(voices, name: str, mix: dict[str, float]) -> dict:
-    """One voice per mood, named '<blend>:<mood>', from a two-voice blend."""
+    """One voice per mood, named '<blend>:<mood>', from a two-voice blend: the mix moves as far as it does
+    for George and Fable."""
     first, second = list(mix)
-    return {f"{name}:{feel}": share * voices[first] + (1 - share) * voices[second]
-            for feel, share in MOOD_MIX.items()}
+    shares = {feel: min(1.0, max(0.0, mix[first] + share - MOOD_MIX["plain"])) for feel, share in MOOD_MIX.items()}
+    return {f"{name}:{feel}": share * voices[first] + (1 - share) * voices[second] for feel, share in shares.items()}
 
 
 def convolve(x: np.ndarray, answer: np.ndarray) -> np.ndarray:
@@ -103,6 +104,7 @@ class Colour:
     moods = None  # mood -> voice name, set for blended voices
     polish = None
     use_polish = False
+    pause_scale = 1.0
 
     async def run_tts(self, text: str, context_id: str):
         settings = self._settings
@@ -120,7 +122,7 @@ class Colour:
                             rate = frame.sample_rate
                         yield frame
                     if rate:
-                        silence = np.zeros(int(rate * pause), dtype=np.int16)
+                        silence = np.zeros(int(rate * pause * self.pause_scale), dtype=np.int16)
                         step = max(1, rate // 25)
                         for start in range(0, len(silence), step):
                             yield TTSAudioRawFrame(audio=silence[start:start + step].tobytes(),
@@ -141,7 +143,7 @@ class Colour:
                 raw = np.concatenate(audio) / 32767
                 sound = await asyncio.to_thread(self.polish, raw)
                 tail = len(self.polish.room) - 1
-                sound = np.concatenate([sound, np.zeros(max(0, int(rate * pause) - tail))])
+                sound = np.concatenate([sound, np.zeros(max(0, int(rate * pause * self.pause_scale) - tail))])
                 pcm = (sound * 32767).astype(np.int16)
                 step = max(1, rate // 25)
                 for start in range(0, len(pcm), step):

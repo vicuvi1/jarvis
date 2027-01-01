@@ -72,7 +72,9 @@ class ReplyCache:
     style = None
     cache_dir: Path | None = None
     from_cache: bool | None = None
-    voice_engine: str | None = None  # "kokoro", "natural" or "piper": set by make_tts
+    voice_engine: str | None = None  # "kokoro", "natural", "piper" or "supertonic": set by make_tts
+    local_speed = 1.0  # the voice on this PC, as set in the voice room
+    pause_scale = 1.0
     _disk_used: int | None = None  # estimate after the first scan, so not every save scans
 
     async def run_tts(self, text: str, context_id: str):
@@ -80,11 +82,13 @@ class ReplyCache:
         speaker = self.speaker(context_id, original) if hasattr(self, "speaker") else "local"
         local_english = (speaker == "local" and getattr(self, "english_delivery", False)
                          and not (getattr(self, "second", None) and self.second_for(original)))
+        speed = self.local_speed
         if self.style:
             style = self.style()
             if local_english:
                 text = delivery(text, style)
-            speed = rate_for(text, style)
+            speed = round(rate_for(text, style) * speed, 3)
+        if self.style or speed != 1.0:
             if hasattr(self._settings, "speed"):
                 self._settings.speed = speed
             elif hasattr(self._settings, "length_scale"):
@@ -145,7 +149,8 @@ class ReplyCache:
         settings = self._settings
         return (FORMAT_VERSION, self.voice_engine, text, settings.voice, settings.language,
                 getattr(settings, "speed", None), getattr(settings, "length_scale", None),
-                getattr(self, "blend_speed", None), getattr(self, "use_polish", None), speaker)
+                getattr(self, "blend_speed", None), getattr(self, "use_polish", None), speaker,
+                *([self.pause_scale] if self.pause_scale != 1.0 else []))
 
     def _remember(self, key, chunks):
         """Keep a clip in memory as the newest one; the least recently used go past the limit."""

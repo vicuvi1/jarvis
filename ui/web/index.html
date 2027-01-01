@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="glass.css">
   <link rel="stylesheet" href="growth.css">
   <link rel="stylesheet" href="growth_night.css">
+  <link rel="stylesheet" href="voice_room.css">
   <link rel="stylesheet" href="focus.css">
   <link rel="stylesheet" href="scenes.css">
   <link rel="stylesheet" href="ink.css">
@@ -56,7 +57,7 @@
     <button id="more-button" aria-label="More" type="button" class="nav more-row" popovertarget="more-menu" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="2.6" d="M4 10h.01M10 10h.01M16 10h.01"/></svg><span>More</span><b id="more-news"></b></button>
     <div class="ink-only ink-tools">
       <button id="ink-keys" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 12a5 5 0 1 0-2-2L3 19v2h5v-3h3v-3zM17 7h.1"/></svg>Models &amp; keys</button>
-      <button id="ink-audio" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4"/></svg>Voice settings</button>
+      <button id="ink-audio" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4"/></svg>Voice room</button>
       <button id="ink-updates" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 0 1 14-3l2 2m0-5v5h-5M20 14A8 8 0 0 1 6 17l-2-2m0 5v-5h5"/></svg>Updates<small></small></button>
     </div>
     <button id="rail-update" type="button" class="nav rail-update" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path stroke-width="1.6" d="M10 3.500v9M6 9l4 4 4-4M4 16.500h12"/></svg><span id="rail-update-text"></span></button>
@@ -648,6 +649,7 @@
         <button type="button" data-tab="keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v8h14V8zm1 1h2v2H6zm3 0h2v2H9zm3 0h2v2h-2zm3 0h2v2h-2zM7 13h10v2H7z"/></svg>Keyboard shortcuts</button>
         <span class="settings-tabs-name" aria-hidden="true">Talking</span>
         <button type="button" data-tab="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.920V21h2v-2.080A7 7 0 0 0 19 12h-2Z"/></svg>Voice</button>
+        <button type="button" data-tab="room"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 10v4M8 6.500v11M12 3.500v17M16 7.500v9M20 10v4"/></svg>Voice room</button>
         <button type="button" data-tab="alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 17h14l-1.6-3V9a5.4 5.4 0 0 0-10.8 0v5zM10 20q2 2 4 0"/></svg>Alerts</button>
         <button type="button" data-tab="modes"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M20 14.500A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.500z"/></svg>Modes</button>
         <span class="settings-tabs-name" aria-hidden="true">What it can do</span>
@@ -799,7 +801,7 @@
           <p class="note">Say “new line”, “capital letter b”, “all caps nasa”. Say only “delete that” or “undo that” to take the last piece back. This list is forgotten when Jarvis closes.</p>
           <div id="dictated"></div>
         </section>
-        <header class="settings-head" data-tab="voice"><h3>Voice</h3><p class="note">How you talk to Jarvis, and how it sounds.</p></header>
+        <header class="settings-head" data-tab="voice"><h3>Voice</h3><p class="note">How you talk to Jarvis. How it sounds has its own room.</p></header>
         <section class="card" data-tab="voice">
           <h3>Fine-tune the microphone</h3>
           <div class="setting">
@@ -809,76 +811,6 @@
               <button type="button" id="stop-check" class="secondary small" hidden>Stop</button>
               <button type="button" id="reset-profile" class="secondary small" hidden>Reset</button>
             </span>
-          </div>
-        </section>
-        <section class="card" data-tab="voice">
-          <h3>Jarvis's voice</h3>
-          <div class="setting">
-            <span class="setting-text"><span class="setting-title">Which voice speaks</span><span class="note">When the first one is offline, slow or used up, the next one takes over. The voice on this PC always works, so nothing comes after it. This is only about the voice: speech recognition, the AI and tools have their own settings.</span></span>
-            <span class="voice-order" id="voice-order"></span>
-          </div>
-          <div class="note" id="voice-route" role="status"></div>
-          <label class="setting" id="edge-voice-row">
-            <span class="setting-text"><span class="setting-title">Microsoft's voice</span></span>
-            <select id="edge-voice"></select>
-            <select id="edge-voice-ro"></select>
-          </label>
-          <div class="setting" id="edge-how">
-            <span class="setting-text"><span class="setting-title">Speed and pitch</span><span class="note">Of Microsoft's voice.</span></span>
-            <span class="sliders">
-              <label>Speed <input id="edge-rate" type="range" min="-50" max="50" step="5"><output id="edge-rate-now"></output></label>
-              <label>Pitch <input id="edge-pitch" type="range" min="-30" max="30" step="5"><output id="edge-pitch-now"></output></label>
-            </span>
-          </div>
-          <label class="setting">
-            <span class="setting-text"><span class="setting-title">Voice on this PC</span></span>
-            <select id="tts"></select>
-          </label>
-          <label class="setting" id="voice-row">
-            <span class="setting-text"><span class="setting-title">Its voice</span></span>
-            <select id="kokoro-voice"></select>
-            <select id="piper-voice"></select>
-          </label>
-          <div class="setting-actions">
-            <button type="button" id="preview-voice" class="secondary small">Preview selected voice</button>
-            <button type="button" id="preview-backup" class="secondary small">Preview backup voice</button>
-            <button type="button" id="cloud-sample" class="secondary small" hidden>Compare Deepgram (paid)</button>
-          </div>
-        </section>
-        <section class="card" data-tab="voice" id="cartesia">
-          <h3>Cartesia's voice</h3>
-          <p class="note">A natural online voice (Sonic 3.6). Its Free plan has 20,000 credits a month: about 27 minutes of speech, one credit per letter.</p>
-          <form class="setting setting-wide" id="cartesia-key-form">
-            <span class="setting-text"><span class="setting-title">Cartesia API key</span><span class="note" id="cartesia-key-now"></span></span>
-            <span class="cartesia-key">
-              <input id="cartesia-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk_car_…" aria-label="Cartesia API key">
-              <button type="submit" id="cartesia-save" class="secondary small">Save key</button>
-              <button type="button" class="secondary small" data-page="cartesia">Get a free key</button>
-              <button type="button" id="cartesia-remove" class="secondary small" hidden>Remove key</button>
-            </span>
-            <span class="note" id="cartesia-note" role="status"></span>
-          </form>
-          <div id="cartesia-more" hidden>
-            <div class="setting">
-              <span class="setting-text"><span class="setting-title">Cartesia's voice for you</span><span class="note" id="cartesia-voices-note">The first ones are those Cartesia recommends.</span></span>
-              <span class="cartesia-voices">
-                <label>English <select id="cartesia-voice"></select></label>
-                <label>Romanian <select id="cartesia-voice-ro"></select></label>
-              </span>
-            </div>
-            <label class="setting">
-              <span class="setting-text"><span class="setting-title">Free only</span><span class="note">Cartesia speaks only while the free credits last. Then your next voice takes over, until they renew. Stay on Cartesia's Free plan too: it can't charge you at all.</span></span>
-              <span class="switch"><input id="cartesia-free" type="checkbox"><span class="track"></span></span>
-            </label>
-            <div class="setting">
-              <span class="setting-text"><span class="setting-title">Free credits left</span><span class="note" id="cartesia-left" role="status"></span></span>
-              <span class="setting-actions"><button type="button" class="secondary small" data-page="cartesia_plan">See it at Cartesia</button></span>
-            </div>
-            <label class="setting">
-              <span class="setting-text"><span class="setting-title">They renew on day</span><span class="note">The day of the month your plan began, as Cartesia's page shows it. Jarvis starts again a day later, to be sure.</span></span>
-              <select id="cartesia-day"></select>
-            </label>
-            <div class="setting-actions"><button type="button" id="cartesia-preview" class="secondary small">Preview Cartesia's voice</button><span class="note" id="cartesia-heard" role="status"></span></div>
           </div>
         </section>
         <section class="card" data-tab="voice">
@@ -932,8 +864,130 @@
         </details>
         <details class="card settings-more" data-tab="voice">
           <summary>Where your words go<small>What stays on this PC and what is sent</small></summary>
-          <p class="note">Parakeet, Whisper and Moonshine turn speech into text on this PC; Deepgram sends your voice online. The text then goes to the AI service you chose (Claude unless you picked another), also in private chat. An online voice sends Jarvis's spoken words to its company: Microsoft, Cartesia or OpenAI, only those in your order. The local voices run on this PC. Recordings and text history stay on this PC: choose what is kept in the talk log.</p>
+          <p class="note">Parakeet, Whisper and Moonshine turn speech into text on this PC; Deepgram sends your voice online. The text then goes to the AI service you chose (Claude unless you picked another), also in private chat. An online voice sends Jarvis's spoken words to its company, only those in your order (Voice room). The local voices run on this PC. Recordings and text history stay on this PC: choose what is kept in the talk log.</p>
         </details>
+        <header class="settings-head" data-tab="room"><h3>Voice room</h3><p class="note">How Jarvis sounds. Pick a voice, turn its knobs, press Play. What you change here is how Jarvis speaks from the next answer on.</p></header>
+        <section class="card booth" id="booth" data-tab="room">
+          <label class="booth-line"><span class="setting-title">What should Jarvis say?</span>
+            <input id="booth-text" type="text" maxlength="300" autocomplete="off" placeholder="Good news. Your meeting is at 10:05. Want to hear the details?">
+          </label>
+          <div class="booth-buttons">
+            <button type="button" id="booth-play" class="primary">Play</button>
+            <button type="button" id="booth-stop" class="secondary small" hidden>Stop</button>
+            <span class="booth-tries" id="booth-tries" role="group" aria-label="Sentences to try"></span>
+          </div>
+          <p class="note" id="booth-note" role="status"></p>
+          <ol class="takes" id="takes" aria-label="Your last takes" hidden></ol>
+        </section>
+        <section class="card voices" id="voices" data-tab="room">
+          <div class="voice-list" id="voice-list" role="tablist" aria-label="Voices" aria-orientation="vertical"></div>
+          <div class="voice-pane" id="voice-pane" role="tabpanel" aria-labelledby="voice-name">
+            <header class="voice-head">
+              <span><h3 id="voice-name"></h3><span class="note" id="voice-about"></span></span>
+              <button type="button" id="voice-first" class="secondary small">Speak with this voice</button>
+            </header>
+            <div data-place="local">
+              <label class="setting">
+                <span class="setting-text"><span class="setting-title">Made by</span><span class="note" id="tts-note"></span></span>
+                <select id="tts"></select>
+              </label>
+              <label class="setting" id="voice-row">
+                <span class="setting-text"><span class="setting-title">Its voice</span></span>
+                <select id="kokoro-voice"></select>
+                <select id="piper-voice"></select>
+                <select id="supertonic-voice" data-knob="voice"></select>
+              </label>
+              <div class="setting setting-wide" id="own-mix" hidden>
+                <span class="setting-text"><span class="setting-title">My own mix</span><span class="note">Two voices melted into one. The bigger part gives the accent.</span></span>
+                <span class="mixer">
+                  <select data-knob="first" aria-label="First voice"></select>
+                  <input type="range" data-knob="share" aria-label="How much of the first voice">
+                  <select data-knob="second" aria-label="Second voice"></select>
+                  <output data-shows="share"></output>
+                </span>
+              </div>
+              <div class="setting">
+                <span class="setting-text"><span class="setting-title">How it speaks</span></span>
+                <span class="sliders">
+                  <label>Speed <input type="range" data-knob="speed"><output data-shows="speed"></output></label>
+                  <label id="pauses-row">Pauses <input type="range" data-knob="pauses"><output data-shows="pauses"></output></label>
+                </span>
+              </div>
+              <label class="setting" id="warm-row">
+                <span class="setting-text"><span class="setting-title">Warmer sound</span><span class="note">More body and a little of the room, as if Jarvis stood next to you. Starts a moment later.</span></span>
+                <span class="switch"><input type="checkbox" data-knob="warm"><span class="track"></span></span>
+              </label>
+              <label class="setting" id="careful-row">
+                <span class="setting-text"><span class="setting-title">Finer sound</span><span class="note">Takes about twice as long to start.</span></span>
+                <span class="switch"><input type="checkbox" data-knob="careful"><span class="track"></span></span>
+              </label>
+              <div class="setting-actions"><button type="button" id="cloud-sample" class="secondary small" hidden>Compare Deepgram (paid)</button></div>
+            </div>
+            <div data-place="edge" hidden>
+              <label class="setting" id="edge-voice-row">
+                <span class="setting-text"><span class="setting-title">Microsoft's voice</span></span>
+                <select id="edge-voice"></select>
+                <select id="edge-voice-ro"></select>
+              </label>
+              <div class="setting" id="edge-how">
+                <span class="setting-text"><span class="setting-title">How it speaks</span></span>
+                <span class="sliders">
+                  <label>Speed <input id="edge-rate" type="range" min="-50" max="50" step="5"><output id="edge-rate-now"></output></label>
+                  <label>Pitch <input id="edge-pitch" type="range" min="-30" max="30" step="5"><output id="edge-pitch-now"></output></label>
+                </span>
+              </div>
+            </div>
+            <div data-place="cartesia" id="cartesia" hidden>
+              <form class="setting setting-wide" id="cartesia-key-form">
+                <span class="setting-text"><span class="setting-title">Cartesia API key</span><span class="note" id="cartesia-key-now"></span></span>
+                <span class="voice-key">
+                  <input id="cartesia-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk_car_…" aria-label="Cartesia API key">
+                  <button type="submit" id="cartesia-save" class="secondary small">Save key</button>
+                  <button type="button" class="secondary small" data-page="cartesia">Get a free key</button>
+                  <button type="button" id="cartesia-remove" class="secondary small" hidden>Remove key</button>
+                </span>
+                <span class="note" id="cartesia-note" role="status"></span>
+              </form>
+              <div id="cartesia-more" hidden>
+                <div class="setting">
+                  <span class="setting-text"><span class="setting-title">Cartesia's voice for you</span><span class="note" id="cartesia-voices-note">The first ones are those Cartesia recommends.</span></span>
+                  <span class="cartesia-voices">
+                    <label>English <select id="cartesia-voice"></select></label>
+                    <label>Romanian <select id="cartesia-voice-ro"></select></label>
+                  </span>
+                </div>
+                <div class="setting">
+                  <span class="setting-text"><span class="setting-title">How it speaks</span><span class="note">The mood counts in English only.</span></span>
+                  <span class="sliders">
+                    <label>Speed <input type="range" data-knob="speed"><output data-shows="speed"></output></label>
+                    <label>Mood <select data-knob="mood"></select></label>
+                  </span>
+                </div>
+                <label class="setting">
+                  <span class="setting-text"><span class="setting-title">Free only</span><span class="note">Cartesia speaks only while the free credits last. Then your next voice takes over, until they renew. Stay on Cartesia's Free plan too: it can't charge you at all.</span></span>
+                  <span class="switch"><input id="cartesia-free" type="checkbox"><span class="track"></span></span>
+                </label>
+                <div class="setting">
+                  <span class="setting-text"><span class="setting-title">Free credits left</span><span class="note" id="cartesia-left" role="status"></span></span>
+                  <span class="setting-actions"><button type="button" class="secondary small" data-page="cartesia_plan">See it at Cartesia</button></span>
+                </div>
+                <label class="setting">
+                  <span class="setting-text"><span class="setting-title">They renew on day</span><span class="note">The day of the month your plan began, as Cartesia's page shows it. Jarvis starts again a day later, to be sure.</span></span>
+                  <select id="cartesia-day"></select>
+                </label>
+              </div>
+            </div>
+            <div data-place="service" id="voice-service" hidden></div>
+          </div>
+        </section>
+        <section class="card" data-tab="room">
+          <h3>Who speaks when you talk</h3>
+          <div class="setting">
+            <span class="setting-text"><span class="setting-title">The order</span><span class="note">When the first one is offline, slow or used up, the next one takes over. The voice on this PC always works, so nothing comes after it. This is only about the voice: speech recognition, the AI and tools have their own settings.</span></span>
+            <span class="voice-order" id="voice-order"></span>
+          </div>
+          <div class="note" id="voice-route" role="status"></div>
+        </section>
         <header class="settings-head" data-tab="alerts"><h3>Alerts</h3><p class="note">What Jarvis tells you by itself, and where.</p></header>
         <section class="card alert-card" data-tab="alerts">
           <h3>Notifications</h3>
@@ -1814,6 +1868,7 @@
   <script src="activity.js"></script>
   <script src="spending.js"></script>
   <script src="app.js"></script>
+  <script src="voice_room.js"></script>
   <script src="models.js"></script>
   <script src="holo.js"></script>
   <script src="previews.js"></script>

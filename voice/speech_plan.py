@@ -6,7 +6,7 @@ No Pipecat here, so the phone's voice (voice/phone_tts.py) and the settings page
 import os
 from dataclasses import dataclass
 
-from core.settings import CARTESIA_KEY, env_var
+from core.settings import VOICE_KEYS, env_var
 
 # What setting tts_engine could be before the user could put the voices in order (voice_order). It still
 # counts while no order is saved, and the environment variable TTS_ENGINE takes the same names.
@@ -39,9 +39,10 @@ EDGE_VOICES_RO = {
 # The order of the voices for each choice of setting tts_engine. "local" is the voice on this PC.
 PLACES = {"auto": ("edge", "local"), "edge": ("edge",), "openai": ("openai", "local"),
           "cartesia": ("cartesia", "local"), "kokoro": ("local",)}
-PLACE_NAMES = {"edge": "Microsoft's online voices", "openai": "OpenAI", "cartesia": "Cartesia",
-               "local": "the voice on this PC"}
-KEYS = {"openai": "OPENAI_API_KEY", "cartesia": CARTESIA_KEY}
+PLACE_NAMES = {"edge": "Microsoft's online voices", "openai": "OpenAI", "cartesia": "Cartesia", "elevenlabs": "ElevenLabs",
+               "speechify": "Speechify", "azure": "Microsoft Azure", "polly": "Amazon Polly", "local": "the voice on this PC"}
+KEYS = VOICE_KEYS  # the voices that need a key of the user's
+ONE_LANGUAGE = {"local", "openai", "edge"}  # these speak a sentence in the other language with the same voice
 LANGUAGE_NAMES = {"en": "English", "ro": "Romanian"}
 
 
@@ -96,12 +97,17 @@ def order_of(settings: dict) -> tuple[str, ...]:
     return order_from(settings.get("voice_order")) or PLACES[engine if engine in PLACES else "auto"]
 
 
+def voice_key(place: str) -> str:
+    """The key for a voice, "" when there is none or it needs none."""
+    key = env_var(KEYS[place]) if place in KEYS else ""
+    return key or (env_var("OPENAI_API_KEY") if place == "openai" else "") or ""
+
+
 def voice_places() -> dict[str, dict]:
-    """The voices the settings page offers: {place: {"name", "ready" (it has the key it needs)}}. OpenAI
-    only with its key, because Jarvis can't keep that one; Cartesia's is pasted on the same page."""
-    names = {"edge": "Microsoft's online voice", "cartesia": "Cartesia", "openai": "OpenAI", "local": "The voice on this PC"}
-    ready = {place: place not in KEYS or bool(env_var(KEYS[place])) for place in names}
-    return {place: {"name": name, "ready": ready[place]} for place, name in names.items() if ready[place] or place != "openai"}
+    """The voices the settings page offers: {place: {"name", "ready" (it has the key it needs)}}."""
+    names = PLACE_NAMES | {"edge": "Microsoft's online voice", "local": "The voice on this PC"}
+    order = ("edge", "local", "elevenlabs", "speechify", "cartesia", "azure", "polly", "openai")
+    return {place: {"name": names[place], "ready": place not in KEYS or bool(voice_key(place))} for place in order}
 
 
 def allowed_order(order: tuple[str, ...]) -> tuple[tuple[str, ...], str]:
@@ -122,7 +128,7 @@ def plan_speech(settings: dict, both: bool = False) -> SpeechPlan:
     """both: English and Romanian together (setting both_languages)."""
     order, note = allowed_order(order_of(settings))
     notes = [note] if note else []
-    without = [place for place in order if place in KEYS and not env_var(KEYS[place])]
+    without = [place for place in order if place in KEYS and not voice_key(place)]
     places = [place for place in order if place not in without]
     other = "en" if settings["language"] == "ro" else "ro"
     voice = edge_voice_for(settings) if "edge" in places else None
@@ -133,7 +139,7 @@ def plan_speech(settings: dict, both: bool = False) -> SpeechPlan:
     for place in without:
         notes.append(f"{PLACE_NAMES[place]} has no key on this PC, so {PLACE_NAMES[places[0]]} "
                      f"{'speak' if places[0] == 'edge' else 'speaks'}. No online voice you didn't choose is used in its place.")
-    if both and not second and "cartesia" not in places:
+    if both and places[0] in ONE_LANGUAGE and not second and settings.get("tts") != "supertonic":
         notes.append(f"{LANGUAGE_NAMES[other]} sentences are spoken by the same voice and may "
                      "sound wrong. They are still written in the window, and never sent to "
                      "another online voice.")

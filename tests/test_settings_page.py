@@ -467,6 +467,7 @@ def test_the_page_says_when_the_voice_starts_again_or_nothing_was_saved(browser)
     page.evaluate("openSettings('voice')")
     page.wait_for_selector(".plugin-line", state="attached")
     line = page.locator("#settings-saved")
+    page.evaluate("showSettingsTab('room')")
     page.evaluate("$('edge-rate').value = -10; $('edge-rate').dispatchEvent(new Event('input')); $('edge-rate').dispatchEvent(new Event('change'))")
     assert page.locator("#edge-rate-now").inner_text() == "10% slower"
     page.wait_for_function("document.getElementById('settings-saved').textContent === 'Saved.'")

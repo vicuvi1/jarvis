@@ -205,6 +205,7 @@ async function saveProvider(event) {
 /* No typed key outlives the place it was typed in. */
 function forgetTypedKeys() {
   $("cartesia-key").value = "";
+  for (const input of document.querySelectorAll("#voice-service .voice-key input:not(.voice-region)")) input.value = "";
   if (!$("provider-form").hidden) {
     $("provider-form").reset();
     $("provider-form").hidden = true;

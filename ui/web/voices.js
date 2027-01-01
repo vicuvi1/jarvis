@@ -23,6 +23,7 @@ function showVoiceOrder(order) {
   }));
   if (focused !== null) document.querySelector(`#voice-order [data-slot="${Math.min(focused, slots - 1)}"]`).focus();
   showEdgeVoice();
+  voiceRoom.drawList();
 }
 
 /* The order after the user picked a place for one slot: two voices change places, and the voice on this PC
@@ -53,7 +54,7 @@ function fillCartesiaVoices() {
 /* What prefs("cartesia") says: whether there is a key (never the key), the order and the free credits. */
 async function showCartesia(card) {
   if (!card) return;
-  state.voice_places = card.places;
+  for (const [place, one] of Object.entries(card.places)) Object.assign(state.voice_places[place], one);
   state.settings.voice_order = state.voice_order = card.order;
   showVoiceOrder(card.order);
   showBasicVoice();
@@ -114,10 +115,4 @@ async function saveCartesiaKey(event) {
   } finally {
     $("cartesia-save").disabled = false;
   }
-}
-
-async function previewCartesia() {
-  await soundCheck(false, false, false, ["cartesia", "local"], $("cartesia-heard"));
-  const card = await prefs("cartesia");
-  if (card) $("cartesia-left").textContent = creditWords(card.credits);
 }

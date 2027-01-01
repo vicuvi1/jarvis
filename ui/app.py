@@ -82,6 +82,7 @@ from ui.talk_page import TalkPage
 from ui.things import Things
 from ui.toast import Toasts
 from ui.tray import Tray
+from voice import room
 from voice.audio import input_devices, is_real_microphone, is_sound_mapper, microphone_choice
 from voice.cartesia import CARTESIA_VOICES, RECOMMENDED, is_voice_id
 from voice.corrections import add_correction, learn
@@ -100,6 +101,7 @@ from voice.speech import (
 )
 from voice.speech_plan import order_from, order_of, voice_places
 from voice.stt import ENGLISH_ONLY, available_stt_options
+from voice.takes import Takes
 
 WEB_DIR = PROJECT_DIR / "ui" / "web"
 ICON = PROJECT_DIR / "ui" / "jarvis.ico"
@@ -178,6 +180,11 @@ def voice_draft(values) -> dict:
     for key in CARTESIA_VOICES:
         if is_voice_id(values.get(key)):
             draft[key] = values[key]
+    for key, allowed in (("tts", TTS_OPTIONS), ("kokoro_voice", KOKORO_VOICES), ("piper_voice", PIPER_VOICES)):
+        if values.get(key) in allowed:
+            draft[key] = values[key]
+    if isinstance(values.get("voice_room"), dict):
+        draft["voice_room"] = room.clean(values["voice_room"])
     return draft
 
 
@@ -267,15 +274,14 @@ class Api:
             return True
         return False
 
-    def sound_check(self, language, mode, voice, calibrate=False, names="", cloud=False,
-                    draft=None, backup=False):
+    def sound_check(self, language, mode, voice, calibrate=False, names="", cloud=False, draft=None):
         """draft: what the voice fields show now, saved or not; only values this app offers."""
         engine = self._app.engine
         if not engine or language not in LANGUAGES or mode not in TTS_OPTIONS or voice not in KOKORO_VOICES | PIPER_VOICES:
             return {"error": "Select a voice and wait for Jarvis to start."}
         try:
             return engine.run(check_sound(engine, language, mode, voice, calibrate is True,
-                                          names, cloud is True, voice_draft(draft), backup is True),
+                                          names, cloud is True, voice_draft(draft)),
                               timeout=120)
         except ValueError as problem:
             return {"error": str(problem)}
@@ -791,6 +797,7 @@ class JarvisApp:
         self.talk = TalkPage(self)
         self.chat = ChatTools(self)
         self.prefs = SettingsTools(self)
+        self.takes = Takes()
         self.drop_task: str | None = None  # the job a dragged file is over
         self.protocols = ProtocolPage(self)
         self.project_files: list[str] = []
@@ -1962,6 +1969,18 @@ class JarvisApp:
         return [{"id": fact_id, "ts": ts, "text": text, "pinned": fact_id in pins}
                 for fact_id, ts, text in reversed(plugin.facts())]
 
+    def play_take(self, what: str, place: str, value) -> dict:
+        """The voice room's Play: a new take with the page's knobs, or one of the kept ones again."""
+        if not self.engine:
+            return {"error": "Wait until Jarvis is ready, then press Play again."}
+        if what == "again":
+            return self.engine.run(self.takes.again(self.engine, value), timeout=60)
+        value = value if isinstance(value, dict) else {}
+        style = {"plugin.personality.style": self.settings.get("plugin.personality.style")}
+        settings = self.settings.all() | style | voice_draft(value.get("draft"))
+        # A voice on this PC can be downloaded first (Supertonic: 400 MB)
+        return self.engine.run(self.takes.play(self.engine, settings, place, str(value.get("text") or "")), timeout=900)
+
     def save_settings(self, values: dict) -> dict:
         """Only the settings that are given: the page sends each change as it happens."""
         before = self.settings.all()
@@ -1976,6 +1995,8 @@ class JarvisApp:
             self.settings.set("graphics", values["graphics"])
         if order := order_from(values.get("voice_order")):
             self.settings.set("voice_order", list(order))
+        if isinstance(values.get("voice_room"), dict):
+            self.settings.set("voice_room", room.merged(before["voice_room"], values["voice_room"]))
         for key in CARTESIA_VOICES:
             if is_voice_id(values.get(key)):
                 self.settings.set(key, values[key])
@@ -2003,10 +2024,12 @@ class JarvisApp:
         """Settings were written: the engine takes them live, or starts again when it must."""
         if not self.engine:
             return
-        if changed - NO_RESTART - LIVE:
+        voice = changed & set(room.LIVE_VOICE)
+        live = LIVE | voice if voice and self.engine.takes_voice(self.settings.all()) else LIVE
+        if changed - NO_RESTART - live:
             self.engine.start(self.settings.all(), self.api_key)
             self.claude_knows = None
-        elif changed & LIVE:
+        elif changed & live:
             self.engine.apply_live(self.settings.all())
         self.set_dictate_hotkey()
         self.set_explain_hotkey()

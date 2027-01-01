@@ -8,6 +8,7 @@ from pipecat.frames.frames import OutputAudioRawFrame, TTSAudioRawFrame
 
 from core.settings import env_var
 from core.usage import log_usage
+from voice import room
 from voice.audio import (
     CHECK_QUIET_SECS,
     CHECK_SPEECH_SECS,
@@ -18,9 +19,9 @@ from voice.audio import (
 )
 from voice.cartesia import RECOMMENDED
 from voice.delivery import dictionary, speak_names
-from voice.edge import FAILURES, EdgeVoice
-from voice.speech import PIPER_VOICES, make_tts, online_voices, voice_for
-from voice.speech_plan import EDGE_VOICES, EDGE_VOICES_RO, PLACE_NAMES, plan_speech
+from voice.edge import FAILURES
+from voice.speech import PIPER_VOICES, make_tts, online_for, voice_for
+from voice.speech_plan import EDGE_VOICES, EDGE_VOICES_RO, PLACE_NAMES
 
 HEADPHONE_WORDS = (
     "headphone", "headset", "bose", "buds", "earbud", "airpod", "earphone",
@@ -160,20 +161,17 @@ PAID = ("openai",)  # Jarvis doesn't know its price; Cartesia's credits are coun
 ROMANIAN_SAMPLE = "Jarvis. 1, 2, 3, 4, 5. 10, 20, 30."
 
 
-def preview_voice(draft: dict, backup: bool = False):
+def preview_voice(draft: dict):
     """The voice a reply would get with these settings (saved or not), built the way the engine
-    builds it: the same plan and the same factory. backup: the voice on this PC that takes over.
-    A voice that is billed per use is not previewed, also not when it only would take over."""
+    builds it: the same plan and the same factory. A voice that is billed per use is not previewed, also not when it only would take over."""
     both = bool(draft.get("both_languages")) and draft["language"] in ("en", "ro")
-    plan = plan_speech({**draft, "voice_order": ["local"]} if backup else draft, both)
+    plan, online = online_for(draft, both)
     if plan.places[0] in PAID:
         raise ValueError(f"A preview with {PLACE_NAMES[plan.places[0]]} would be billed to your account "
-                         "and Jarvis doesn't know the price. Preview the backup voice, or ask "
-                         "a question to hear this one.")
-    edge = EdgeVoice(plan.voice, draft["edge_rate"], draft["edge_pitch"]) if plan.voice else None
-    online = tuple(voice for voice in online_voices(plan, draft, edge, both) if voice.place not in PAID)
+                         "and Jarvis doesn't know the price. Ask a question to hear it.")
+    online = tuple(voice for voice in online if voice.place not in PAID)
     return make_tts(draft["language"], draft["tts"], voice_for(draft), online, plan.online_only,
-                    draft.get("speech_chunking", "first_clause"))
+                    draft.get("speech_chunking", "first_clause"), room.knobs(draft, "local"), both)
 
 
 def who_spoke(tts, text: str) -> str:
@@ -183,6 +181,8 @@ def who_spoke(tts, text: str) -> str:
     spoke = next((voice for voice in online if voice.place == getattr(tts, "last_voice", None)), None)
     if spoke and spoke.place == "cartesia":
         heard = f"{RECOMMENDED.get(spoke.voice_for(text), 'the voice you picked')}, one of Cartesia's voices"
+    elif spoke and spoke.place != "edge":
+        heard = PLACE_NAMES[spoke.place]
     elif spoke:
         heard = f"{(EDGE_VOICES | EDGE_VOICES_RO).get(spoke.voice, 'the online voice')}, one of Microsoft's online voices"
     if not online or spoke is online[0]:
@@ -194,10 +194,10 @@ def who_spoke(tts, text: str) -> str:
     return f"{first} didn't speak ({why}), so you heard {heard}."
 
 
-async def preview(draft: dict, style: str = "friendly", names: str = "", backup: bool = False):
+async def preview(draft: dict, style: str = "friendly", names: str = ""):
     """One made-up sentence spoken by preview_voice: (sound, sample rate, who spoke it in plain
     words). The user's own names are only added when the voice on this PC speaks."""
-    tts = preview_voice(draft, backup)
+    tts = preview_voice(draft)
     text = SAMPLE if draft["language"] == "en" else ROMANIAN_SAMPLE
     tts.style = lambda: style
     who = tts.speaker("preview", text) if hasattr(tts, "speaker") else "local"
@@ -219,8 +219,22 @@ async def preview(draft: dict, style: str = "friendly", names: str = "", backup:
     return b"".join(f.audio for f in frames), frames[0].sample_rate, who_spoke(tts, text)
 
 
-async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=False,
-                      draft=None, backup=False):
+async def play_sound(output, pcm: bytes, source_rate: int, active):
+    """Play samples through the speakers Jarvis uses. active() raises when it has to stop."""
+    rate = output.sample_rate
+    samples = np.frombuffer(pcm, dtype=np.int16)
+    if source_rate != rate:
+        samples = np.interp(np.arange(0, len(samples), source_rate / rate),
+                            np.arange(len(samples)), samples).astype(np.int16)
+    size = rate // 25
+    for start in range(0, len(samples), size):
+        active()
+        frame = OutputAudioRawFrame(audio=samples[start:start + size].tobytes(), sample_rate=rate, num_channels=1)
+        if not await output.write_audio_frame(frame):
+            raise ValueError("Check your speakers and try again.")
+
+
+async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=False, draft=None):
     """Play through the active output, with the command gate closed throughout."""
     gate, output = engine.gate, engine.output
     if not gate or not output or engine.status != "idle" or engine.checking or gate.held:
@@ -251,18 +265,7 @@ async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=
             await asyncio.sleep(0.1)
 
     async def play():
-        rate = output.sample_rate
-        samples = np.frombuffer(pcm, dtype=np.int16)
-        if source_rate != rate:
-            samples = np.interp(np.arange(0, len(samples), source_rate / rate),
-                                np.arange(len(samples)), samples).astype(np.int16)
-        size = rate // 25
-        for i in range(0, len(samples), size):
-            active()
-            frame = OutputAudioRawFrame(audio=samples[i:i+size].tobytes(),
-                                        sample_rate=rate, num_channels=1)
-            if not await output.write_audio_frame(frame):
-                raise ValueError("Check your speakers and try again.")
+        await play_sound(output, pcm, source_rate, active)
         await wait(0.4)
 
     try:
@@ -283,7 +286,7 @@ async def check_sound(engine, language, mode, voice, calibrate, names="", cloud=
                         "language": language, "tts": mode}
             settings["piper_voice" if voice in PIPER_VOICES else "kokoro_voice"] = voice
             pcm, source_rate, heard = await asyncio.to_thread(
-                lambda: asyncio.run(preview(settings, style, names, backup)))
+                lambda: asyncio.run(preview(settings, style, names)))
             await play()
             return {"message": f"{heard} Nothing was changed by this preview."}
         pcm, source_rate = await asyncio.to_thread(prepare)

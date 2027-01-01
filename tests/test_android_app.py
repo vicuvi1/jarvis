@@ -116,7 +116,7 @@ class Android:
 
 STICKS_OUT = """[...document.querySelectorAll("body *")].filter((one) => one.checkVisibility() &&
     (one.getBoundingClientRect().right > innerWidth + 1 || one.getBoundingClientRect().left < -1) &&
-    !one.closest("svg, .sheet, #drawer")).map((one) => one.id || one.className).slice(0, 5)"""
+    !one.closest("svg, .sheet, #drawer, .chips")).map((one) => one.id || one.outerHTML.slice(0, 80)).slice(0, 5)"""
 
 
 async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion, app, monkeypatch):  # noqa: F811

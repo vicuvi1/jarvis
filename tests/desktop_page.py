@@ -37,6 +37,7 @@ API_STUB = """(() => {
     async performance() { return {rows: [], cuts: [], gaps: [], weeks: []}; },
     async why_slow() { return window.whySlowLines || ["No timed answers yet."]; },
     async corrections() { return []; },
+    async "prefs.room"() { return structuredClone(window.initialState.room); },
     async "talk.page"() {
       return {turns: [], more: false, found: 0, total: 0, menus: {by: [], how: [], plugin: [], problem: []},
               flags: {}, days: {}, open: 0, open_kinds: [], titles: {}, undo: null, look: {columns: null, grouped: false, views: []},
@@ -78,6 +79,7 @@ def chromium(playwright, *args: str):
 def initial_state(**changes) -> dict:
     from ui.hotkey import DICTATION_KEYS
     from voice import cartesia, edge, speech, speech_plan
+    from voice.room_card import room_card
 
     try:
         from ui.app import GAIN_OPTIONS, LISTEN_MODES
@@ -97,6 +99,7 @@ def initial_state(**changes) -> dict:
         "edge_voices": edge.EDGE_VOICES, "edge_voices_ro": edge.EDGE_VOICES_RO,
         "gain_options": GAIN_OPTIONS, "listen_modes": LISTEN_MODES,
         "dictation_keys": DICTATION_KEYS, "start_with_windows": False, "muted": False,
+        "room": room_card(settings) | {"takes": [], "error": ""},
         "history": [], "conversation": 1, "error": None, "approvals": [], "jobs": [],
     }
     return state | changes

@@ -15,7 +15,7 @@ from core.plugin_manager import PluginManager
 from core.settings import Settings
 from tests.test_edge_tts import Local, StandInEdge
 from tests.test_whole_engine import PassOn, Speaks
-from voice import phone_tts, speech_plan, wake_word
+from voice import phone_tts, speech, speech_plan, wake_word
 from voice.edge import EdgeFirst
 from voice.online_voice import OnlineVoice
 from voice.reply_cache import ReplyCache
@@ -82,7 +82,8 @@ def started(tmp_path, monkeypatch):
         monkeypatch.setattr(engine_module, "make_stt", lambda *args: PassOn())
         monkeypatch.setattr(engine_module, "make_tts", make_tts)
         monkeypatch.setattr(engine_module, "warm_up", no_warm_up)
-        monkeypatch.setattr(engine_module, "EdgeVoice", Recorded)
+        for module in (engine_module, speech):
+            monkeypatch.setattr(module, "EdgeVoice", Recorded)
         monkeypatch.setattr(engine_module, "Online", probe)
         engine = engine_module.VoiceEngine(lambda event: None, manager, mcp=None)
         engines.append(engine)

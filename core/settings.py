@@ -12,7 +12,11 @@ except ImportError:
 
 CLAUDE_KEY = "ANTHROPIC_API_KEY"
 CARTESIA_KEY = "CARTESIA_API_KEY"
-SAVED_KEYS = {CLAUDE_KEY, CARTESIA_KEY}  # pasted in the window, kept in the Windows Credential Manager
+# Keys of the online voices (voice/speech_plan.py KEYS). OpenAI's has a name of its own: OPENAI_API_KEY also lets the
+# search of your knowledge use OpenAI, and a key pasted for the voice must not switch that on.
+VOICE_KEYS = {"cartesia": CARTESIA_KEY, "elevenlabs": "ELEVENLABS_API_KEY", "speechify": "SPEECHIFY_API_KEY",
+              "azure": "AZURE_SPEECH_KEY", "polly": "AWS_POLLY_KEY", "openai": "OPENAI_VOICE_KEY"}
+SAVED_KEYS = {CLAUDE_KEY, *VOICE_KEYS.values()}  # pasted in the window, kept in the Windows Credential Manager
 
 DEFAULTS = {
     "input_device": None,
@@ -35,6 +39,7 @@ DEFAULTS = {
     "voice_order": [],
     "cartesia_voice": "",  # the id of one of Cartesia's voices, "" for the usual one
     "cartesia_voice_ro": "",  # for Romanian, "" for the same voice
+    "voice_room": {},  # voice/room.py: what the user set for each voice in the voice room
     "edge_voice": "en-US-BrianMultilingualNeural",
     "edge_voice_ro": "ro-RO-EmilNeural",
     "edge_rate": "+10%",

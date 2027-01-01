@@ -20,6 +20,7 @@ dependencies = [
     "google-api-python-client>=2.150",
     "google-auth-oauthlib>=1.2",
     "onnx-asr[hub]>=0.13",
+    "supertonic>=1.3.1,<2",  # voice/supertonic.py, a local voice for English and Romanian
     "pypdf>=5",
     "livekit>=1.3,<2",
     "playwright>=1.48",

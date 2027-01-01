@@ -75,6 +75,7 @@ from core.replies import listed_sources, spoken_part, without_next_steps
 from core.turns import TurnLog
 from core.usage import log_usage
 from core.work import Work, step_title
+from voice import room
 from voice.audio import (
     CHECK_SILENT_DB,
     ENDPOINT_IDENTITY,
@@ -108,14 +109,17 @@ from voice.profiles import (
     same_microphone,
 )
 from voice.push_to_talk import PushToTalkGate
+from voice.room import LIVE_VOICE
 from voice.silence import SilentReply
 from voice.speech import (
     WARM_CONTEXT,
+    change_voice,
     in_pieces,
     make_tts,
-    online_voices,
+    online_for,
     phrases_to_warm,
     pronounce_english,
+    takes_voice,
     voice_for,
     warm_phrases,
     warm_up,
@@ -404,7 +408,47 @@ class VoiceEngine:
         """Settings the running engine takes without a restart (ui/app.py LIVE)."""
         asyncio.run_coroutine_threadsafe(self._apply_live(settings), self.loop)
 
+    def takes_voice(self, settings: dict) -> bool:
+        """Whether the running voice can take these settings of the voice room without a restart."""
+        tts = self.tts
+        return bool(tts and self.started_with and hasattr(tts, "order") and takes_voice(tts, settings, self._speaks_both(settings)))
+
+    @staticmethod
+    def _speaks_both(settings: dict) -> bool:
+        return bool(settings.get("both_languages")) and settings["language"] in ("en", "ro")
+
+    @staticmethod
+    def _give_second(tts, settings: dict, plan, both: bool):
+        """English and Romanian together: Microsoft's voice for the other language speaks what is in it."""
+        if not hasattr(tts, "second_for"):
+            return
+        tts.second = EdgeVoice(plan.second, settings["edge_rate"], settings["edge_pitch"]) if both and plan.second else None
+        if tts.second:
+            other_language = "ro" if settings["language"] == "en" else "en"
+            tts.second_for = lambda text: language_of(text) == other_language
+            tts.online = getattr(tts, "online", None) or Online(HOST)
+
+    async def _change_voice(self, settings: dict):
+        """The voice room's settings, once nobody speaks: a reply keeps the voice it began with."""
+        tts = self.tts
+        while self.status != "idle" or self.checking:
+            if self.tts is not tts:
+                return
+            await asyncio.sleep(0.1)
+        if self.tts is not tts or not self.takes_voice(settings):
+            return  # the voice started again meanwhile, with the newest settings
+        both = self._speaks_both(settings)
+        old = {*change_voice(tts, settings, both), tts.second} - {None}
+        self.speech_plan = plan_speech(settings, both)
+        self._give_second(tts, settings, self.speech_plan, both)
+        logger.info(f"Voice changed: {', then '.join(self.speech_plan.places)}")
+        for voice in old:
+            await voice.aclose()
+
     async def _apply_live(self, settings: dict):
+        if self.started_with and any(self.started_with[0].get(key) != settings.get(key) for key in LIVE_VOICE) and self.takes_voice(settings):
+            self.started_with = (self.started_with[0] | {key: settings[key] for key in LIVE_VOICE if key in settings}, self.started_with[1])
+            spawn(self._change_voice(settings), "voice change")
         self.follow_up = settings["follow_up"]
         self.barge_in = settings["barge_in"]
         self._set_voice_volume()
@@ -711,8 +755,8 @@ class VoiceEngine:
             bt_hfp = False
             pc_mic = None
         language = self.language = settings["language"]
-        plan = self.speech_plan = plan_speech(settings, both)
-        edge = EdgeVoice(plan.voice, settings["edge_rate"], settings["edge_pitch"]) if plan.voice else None
+        self.speech_plan, online = online_for(settings, both)
+        plan = self.speech_plan
         transport = self.transport = EchoCancellingTransport(
             LocalAudioTransportParams(
                 audio_in_enabled=True,
@@ -756,7 +800,6 @@ class VoiceEngine:
         })
         self.gate.always_open = self.conversation
         self.gate.muted = self.muted
-        online = online_voices(plan, settings, edge, both)
         logger.info("Voice: " + ", then ".join([f"{one.place} ({one.sounds()})" for one in online]
                                                + ([] if plan.online_only else ["this PC"])))
         self.chunking = settings.get("speech_chunking", "first_clause")
@@ -764,7 +807,7 @@ class VoiceEngine:
             asyncio.to_thread(make_stt, settings["stt"], self.session, language, both,
                               self._stt_words()),
             asyncio.to_thread(make_tts, language, settings["tts"], voice_for(settings), online,
-                              plan.online_only, self.chunking),
+                              plan.online_only, self.chunking, room.knobs(settings, "local"), both),
         )
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard
@@ -772,11 +815,7 @@ class VoiceEngine:
             tts.add_text_transformer(without_signs)
         if language == "en" and hasattr(tts, "add_text_transformer"):
             tts.add_text_transformer(pronounce_english)
-        if both and plan.second and hasattr(tts, "second_for"):
-            tts.second = EdgeVoice(plan.second, settings["edge_rate"], settings["edge_pitch"])
-            other_language = "ro" if language == "en" else "en"
-            tts.second_for = lambda text: language_of(text) == other_language
-            tts.online = getattr(tts, "online", None) or Online(HOST)
+        self._give_second(tts, settings, plan, both)
         if hasattr(tts, "style"):
             def style():
                 prefs = self.manager.app_settings

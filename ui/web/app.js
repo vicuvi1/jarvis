@@ -129,6 +129,7 @@ const jarvis = {
       refreshProtocols();
     }
     else if (event.type === "sound_check") $("sound-check").textContent = event.message;
+    else if (event.type === "take") voiceRoom.playing(event);
     else if (event.type === "mic_check") showMicLevel(event);
     else if (event.type === "mic_recovery") showAudioRoute(event);
     else if (event.type === "output_level") {
@@ -2391,7 +2392,6 @@ $("language").addEventListener("change", () => {
   showEdgeVoice();
   saveSoon("stt", "tts"); // another language can need another one
 });
-$("tts").addEventListener("change", showKokoroVoice);
 for (const id of ["edge-rate", "edge-pitch"]) $(id).addEventListener("input", showVoiceSliders);
 $("reset-profile").addEventListener("click", async () => {
   const cleared = await window.pywebview.api.reset_audio_profile($("reset-profile").dataset.pair);
@@ -2404,9 +2404,6 @@ $("cloud-sample").addEventListener("click", () => {
   }
 });
 
-$("preview-voice").addEventListener("click", () => soundCheck(false));
-$("preview-backup").addEventListener("click", () => soundCheck(false, false, true));
-$("cartesia-preview").addEventListener("click", () => previewCartesia());
 $("cartesia-key-form").addEventListener("submit", saveCartesiaKey);
 $("cartesia-remove").addEventListener("click", () => changeCartesia("remove"));
 $("cartesia-free").addEventListener("change", (event) => changeCartesia("free_only", event.target.checked));
@@ -2416,7 +2413,7 @@ $("stop-check").addEventListener("click", () => window.pywebview.api.stop_sound_
 $("mic-check").addEventListener("click", checkMicrophone);
 $("mic-check-cancel").addEventListener("click", () => window.pywebview.api.stop_sound_check());
 $("mic-check-other").addEventListener("click", () => $("input-device").focus());
-$("basic-voice").addEventListener("click", () => showSettingsTab("voice"));
+$("basic-voice").addEventListener("click", () => showSettingsTab("room"));
 document.addEventListener("keydown", (event) => {
   if (event.key === "F11") {
     event.preventDefault();

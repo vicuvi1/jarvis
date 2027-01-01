@@ -7,11 +7,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from playwright import sync_api
 
 from core.settings import DEFAULTS
 from scripts import speech_bench as bench_script
-from tests.desktop_page import chromium, open_page
 from tests.test_edge_tts import Local, StandInEdge
 from tests.test_reply_cache import Voice as CachedVoice
 from ui.app import voice_draft
@@ -53,14 +51,14 @@ def made(monkeypatch):
     """Every voice the preview builds: (arguments of make_tts, the voice)."""
     built = []
 
-    def make_tts(language, name, voice, online, online_only, chunking):
+    def make_tts(language, name, voice, online, online_only, chunking, local, both):
         built.append(((language, name, voice, [one.sounds() for one in online], online_only, chunking),
                       Spoken(online, online_only)))
         return built[-1][1]
 
     monkeypatch.delenv("TTS_ENGINE", raising=False)
     monkeypatch.setattr(profiles, "make_tts", make_tts)
-    monkeypatch.setattr(profiles, "EdgeVoice", RecordingEdge)
+    monkeypatch.setattr(speech, "EdgeVoice", RecordingEdge)
     return built
 
 
@@ -75,9 +73,9 @@ async def test_preview_builds_the_voice_exactly_as_a_reply_does(made):
     assert heard == "You heard Ryan (male, UK), one of Microsoft's online voices."
 
 
-async def test_the_backup_preview_and_local_only_build_no_online_voice(made):
-    for draft, backup in ((DRAFT, True), (DRAFT | {"tts_engine": "kokoro"}, False)):
-        pcm, _, heard = await profiles.preview(draft, backup=backup)
+async def test_the_preview_of_local_only_builds_no_online_voice(made):
+    for draft in (DRAFT | {"voice_order": ["local"]}, DRAFT | {"tts_engine": "kokoro"}):
+        pcm, _, heard = await profiles.preview(draft)
         assert pcm == b"ko" and heard == "You heard the voice on this PC."
     assert [args[3:5] for args, _ in made] == [([], False), ([], False)]
 
@@ -88,7 +86,7 @@ async def test_when_the_online_voice_fails_the_preview_says_who_spoke(made, monk
             super().__init__(*args)
             self.fail = True
 
-    monkeypatch.setattr(profiles, "EdgeVoice", Silent)
+    monkeypatch.setattr(speech, "EdgeVoice", Silent)
     pcm, _, heard = await profiles.preview(DRAFT)
     assert pcm == b"ko"
     assert heard.startswith("Microsoft's online voices didn't speak (") and heard.endswith("so you heard the voice on this PC.")
@@ -98,7 +96,7 @@ async def test_the_users_names_go_only_to_the_voice_on_this_pc(made):
     await profiles.preview(DRAFT, names=NAMES)
     online = made[0][1].edge.texts
     assert online == [profiles.SAMPLE]
-    await profiles.preview(DRAFT, names=NAMES, backup=True)
+    await profiles.preview(DRAFT | {"voice_order": ["local"]}, names=NAMES)
     assert "Brashov" in made[1][1].spoken[0] or "Yo-ana" in made[1][1].spoken[0]
 
 
@@ -107,11 +105,9 @@ async def test_a_voice_that_is_billed_is_not_previewed(made, monkeypatch):
     with pytest.raises(ValueError, match="would be billed"):
         await profiles.preview(DRAFT | {"tts_engine": "openai"})
     assert made == []
-    await profiles.preview(DRAFT | {"tts_engine": "openai"}, backup=True)
-    assert made[0][0][3:5] == ([], False)
     # Behind another voice it isn't reached either
     await profiles.preview(DRAFT | {"voice_order": ["edge", "openai", "local"]})
-    assert made[1][0][3] == ["en-GB-RyanNeural +10% -5Hz"]
+    assert made[0][0][3] == ["en-GB-RyanNeural +10% -5Hz"]
 
 
 def test_only_values_the_page_offers_reach_the_preview():
@@ -143,36 +139,6 @@ async def test_mute_ends_a_preview(monkeypatch):
     result = await profiles.check_sound(engine, "en", "natural", "af_heart", False)
     assert result == {"error": "Sound check stopped."} and len(writes) == 1
     assert not engine.checking
-
-
-# The page
-
-def test_a_preview_saves_nothing_and_sends_what_the_fields_show():
-    with sync_api.sync_playwright() as playwright:
-        browser = chromium(playwright)
-        try:
-            preview_in_the_page(browser)
-        finally:
-            browser.close()
-
-
-def preview_in_the_page(browser):
-    answers = {"sound_check": {"message": "You heard the voice on this PC. Nothing was changed by this preview."}}
-    page, errors = open_page(browser, width=1440, height=900, reduced=True, answers=answers)
-    page.evaluate("openSettings('voice')")
-    page.evaluate("$('edge-rate').value = 15")
-    for button, backup in (("preview-voice", False), ("preview-backup", True)):
-        page.evaluate(f"document.getElementById('{button}').click()")
-        page.wait_for_function("document.getElementById('sound-check').textContent.startsWith('You heard')")
-        page.evaluate("document.getElementById('sound-check').textContent = ''")
-        call = [call for call in page.evaluate("window.calls") if call[0] == "sound_check"][-1]
-        assert call[4] is False and call[6] is False and call[8] is backup
-        assert call[7]["edge_rate"] == "+15%" and set(call[7]) == {
-            "voice_order", "edge_voice", "edge_voice_ro", "edge_rate", "edge_pitch", "speech_chunking", "cartesia_voice", "cartesia_voice_ro"}
-    assert [call for call in page.evaluate("window.calls") if call[0] == "save_settings"] == []
-    assert page.inner_text("#preview-voice") == "Preview selected voice"
-    assert page.inner_text("#preview-backup") == "Preview backup voice"
-    assert errors == []
 
 
 # Labels and the benchmark say what the app does

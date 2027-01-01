@@ -226,9 +226,15 @@ def refusal(reply: httpx.Response) -> Refused:
     return KeyRefused() if reply.status_code == 401 or (reply.status_code == 403 and not code) else Refused()
 
 
-def request_body(text: str, voice: str, language: str, sound: dict) -> dict:
-    return {"model_id": MODEL, "transcript": text, "voice": voice, "language": language,
-            "output_format": sound}
+def request_body(text: str, voice: str, language: str, sound: dict, knobs: dict | None = None) -> dict:
+    """knobs: speed (percent) and mood from the voice room; Cartesia guides the mood only in English."""
+    body = {"model_id": MODEL, "transcript": text, "voice": voice, "language": language, "output_format": sound}
+    guide = {}
+    if knobs and knobs["speed"] != 100:
+        guide["speed"] = knobs["speed"] / 100
+    if knobs and knobs["mood"] and language == "en":
+        guide["emotion"] = knobs["mood"]
+    return body | ({"generation_config": guide} if guide else {})
 
 
 class CartesiaVoice(HttpVoice):
@@ -240,8 +246,9 @@ class CartesiaVoice(HttpVoice):
     url = f"{API}/tts/bytes"
     warm_url = API
 
-    def __init__(self, key: str, voice: str, romanian: str = "", language: str = "en", both: bool = False):
+    def __init__(self, key: str, voice: str, romanian: str = "", language: str = "en", both: bool = False, knobs: dict | None = None):
         super().__init__(key)
+        self.knobs = knobs
         self.voice = voice or DEFAULT_VOICE
         self.romanian = romanian or self.voice
         self.language, self.both = language, both
@@ -254,14 +261,15 @@ class CartesiaVoice(HttpVoice):
         return self.romanian if self.language_for(text) == "ro" else self.voice
 
     def sounds(self, text: str = "") -> str:
-        return f"{MODEL} {self.voice_for(text)} {self.language_for(text)}"
+        turned = f" {self.knobs['speed']} {self.knobs['mood']}" if self.knobs else ""
+        return f"{MODEL} {self.voice_for(text)} {self.language_for(text)}{turned}"
 
     def headers(self) -> dict:
         return headers(self.key)
 
     def body(self, text: str) -> dict:
         return request_body(text, self.voice_for(text), self.language_for(text),
-                            {"container": "raw", "encoding": "pcm_s16le", "sample_rate": SAMPLE_RATE})
+                            {"container": "raw", "encoding": "pcm_s16le", "sample_rate": SAMPLE_RATE}, self.knobs)
 
     def refusal(self, reply: httpx.Response) -> Refused:
         return refusal(reply)
@@ -302,14 +310,14 @@ def note_refusal(problem: Refused, text: str):
         used_up()
 
 
-async def speak_mp3(text: str, key: str, voice: str, language: str, timeout: float) -> bytes:
+async def speak_mp3(text: str, key: str, voice: str, language: str, timeout: float, knobs: dict | None = None) -> bytes:
     """A whole answer as MP3 (the phone, Telegram, calls), b"" when it may not be sent. Raises when
     Cartesia says no or doesn't answer."""
     allowed, retry = _reserve(text)
     if not allowed:
         return b""
     body = request_body(text, voice or DEFAULT_VOICE, language,
-                        {"container": "mp3", "sample_rate": SAMPLE_RATE, "bit_rate": 64000})
+                        {"container": "mp3", "sample_rate": SAMPLE_RATE, "bit_rate": 64000}, knobs)
     async with httpx.AsyncClient(timeout=timeout) as client:
         reply = await client.post(f"{API}/tts/bytes", headers=headers(key), json=body)
     if reply.status_code != 200:

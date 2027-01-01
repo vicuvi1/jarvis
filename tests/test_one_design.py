@@ -206,7 +206,8 @@ def test_settings_start_with_the_basics(browser):
         assert node.evaluate("node => node.closest('.card').dataset.tab") == "basics"
     assert "Brian" in page.inner_text("#basic-voice-now")
     page.click("#basic-voice")
-    assert set(page.evaluate(shown)) == {"voice"} and page.locator("#edge-voice").is_visible()
+    page.wait_for_selector(".voice-item")
+    assert set(page.evaluate(shown)) == {"room"} and page.locator("#edge-voice").is_visible()
     assert not errors
     page.context.close()
 

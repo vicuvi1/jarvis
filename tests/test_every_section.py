@@ -48,6 +48,7 @@ SECTIONS = {
     "what works": Section([SETTINGS, '[data-tab="connections"]'], "#settings", ["prefs.connections"], "Worked today at 14:05", "Not connected"),
     "plugins": Section([SETTINGS, '[data-tab="plugins"]'], "#settings", ["plugins"], "What Jarvis knows", "What Jarvis knows"),
     "models": Section([SETTINGS, '[data-tab="models"]'], "#settings", ["providers"], "vendor/text-model", "Add a provider"),
+    "voice room": Section([SETTINGS, '[data-tab="room"]'], "#settings", ["prefs.room"], "ElevenLabs", "ElevenLabs"),
     "modes": Section([SETTINGS, '[data-tab="modes"]'], "#settings", ["prefs.modes"], "Study", "Study"),
     "backup": Section([SETTINGS, '[data-tab="data"]'], "#settings", ["prefs.care"], "Second PC", "Second PC"),
     "speed": Section([SETTINGS, '[data-tab="speed"]'], "#settings", ["performance"], "Speech recognition", "No new measurements yet"),

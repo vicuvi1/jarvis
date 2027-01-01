@@ -27,18 +27,20 @@ from brain.prompts import (
 )
 from core.paths import DATA_DIR
 from core.providers import api_key
-from core.settings import env_var
+from voice import room
 from voice.cartesia import CartesiaVoice
 from voice.delivery import for_the_voice
 from voice.edge import HOST, EdgeFirst, EdgeVoice
 from voice.online_voice import HttpVoice, Online
 from voice.reply_cache import ReplyCache, allowed
-from voice.speech_plan import KEYS, SpeechPlan
+from voice.services import SERVICES
+from voice.speech_plan import SpeechPlan, plan_speech, voice_key
 
 TTS_OPTIONS = {
     "piper": "Fast - Piper",
     "kokoro": "Balanced - Kokoro int8",
     "natural": "Natural - Full Kokoro",
+    "supertonic": "Quick and clear - Supertonic 3 (also Romanian, 400 MB once)",
 }
 ENGLISH_ONLY_TTS = {"kokoro", "natural"}
 KOKORO_VOICES = {
@@ -62,6 +64,7 @@ KOKORO_VOICES = {
     "bf_emma": "Emma (female, UK)",
     "bf_isabella": "Isabella (female, UK)",
     "bf_lily": "Lily (female, UK)",
+    room.OWN_MIX: "My own mix",
 }
 # Our own voices, mixed from Kokoro's: name -> ({voice: share}, speed).
 # The user picked George + Fable from samples (2026-12-13): warmer and less robotic.
@@ -354,6 +357,27 @@ def voice_for(settings: dict) -> str:
     return settings["kokoro_voice"]
 
 
+def use_mix(tts, name: str, mix: dict[str, float]):
+    """Speak with one Kokoro voice, or with two mixed."""
+    if len(mix) == 2:
+        add_blend(tts, name, mix)
+    else:
+        tts._settings.voice, tts.moods = name, None
+
+
+def own_mix(local: dict) -> tuple:
+    """(name, {voice: share}, accent) of the two Kokoro voices mixed in the voice room. The bigger share gives the accent."""
+    from pipecat.transcriptions.language import Language
+
+    real = [name for name in KOKORO_VOICES if name != room.OWN_MIX and name not in KOKORO_BLENDS]
+    first, second = (local[name] if local[name] in real else usual for name, usual in (("first", "bm_george"), ("second", "af_heart")))
+    share = local["share"] / 100
+    leading = first if share >= 0.5 else second
+    accent = Language.EN_GB if leading.startswith("b") else Language.EN_US
+    mix = {first: 1.0} if first == second else {first: share, second: 1 - share}
+    return f"mix-{first}-{second}-{local['share']}" if len(mix) == 2 else first, mix, accent
+
+
 def add_blend(tts, name: str, mix: dict[str, float]) -> None:
     """Mix Kokoro voices into a new one and make the TTS speak with it.
 
@@ -387,19 +411,19 @@ class OpenAIVoice(HttpVoice):
     warm_url = "https://api.openai.com/v1/models"
     model = "gpt-4o-mini-tts"
 
-    def __init__(self, key: str, voice: str):
+    def __init__(self, key: str, voice: str, how: str = ""):
         super().__init__(key)
-        self.voice = voice
+        self.voice, self.how = voice, how  # how: the user's own words about how it should speak
         self.online = Online("api.openai.com")
 
     def sounds(self, text: str = "") -> str:
-        return f"{self.model} {self.voice}"
+        return f"{self.model} {self.voice} {self.how}".strip()
 
     def body(self, text: str) -> dict:
         from voice.colour import mood
 
         return {"model": self.model, "voice": self.voice, "input": text, "response_format": "pcm",
-                "instructions": OPENAI_TTS_INSTRUCTIONS.get(mood(text), OPENAI_TTS_INSTRUCTIONS["plain"])}
+                "instructions": self.how or OPENAI_TTS_INSTRUCTIONS.get(mood(text), OPENAI_TTS_INSTRUCTIONS["plain"])}
 
 
 def online_voices(plan: SpeechPlan, settings: dict, edge: EdgeVoice | None, both: bool = False) -> tuple:
@@ -407,17 +431,20 @@ def online_voices(plan: SpeechPlan, settings: dict, edge: EdgeVoice | None, both
     made = []
     for place in plan.online:
         if place == "openai":
-            made.append(OpenAIVoice(env_var(KEYS[place]), env_var("OPENAI_TTS_VOICE") or "ash"))
+            knobs = room.knobs(settings, place)
+            made.append(OpenAIVoice(voice_key(place), knobs["voice"], knobs["how"]))
         elif place == "cartesia":
-            made.append(CartesiaVoice(env_var(KEYS[place]), settings.get("cartesia_voice", ""),
-                                      settings.get("cartesia_voice_ro", ""), settings["language"], both))
+            made.append(CartesiaVoice(voice_key(place), settings.get("cartesia_voice", ""), settings.get("cartesia_voice_ro", ""),
+                                      settings["language"], both, room.knobs(settings, place)))
+        elif place in SERVICES:
+            made.append(SERVICES[place](voice_key(place), room.knobs(settings, place), settings["language"], both))
         elif edge:
             made.append(edge)
     return tuple(made)
 
 
-def make_tts(language: str = "en", name: str = "piper", voice: str | None = None,
-             online: tuple = (), online_only: bool = False, chunking: str = "current") -> TTSService:
+def make_tts(language: str = "en", name: str = "piper", voice: str | None = None, online: tuple = (),
+             online_only: bool = False, chunking: str = "current", local: dict | None = None, both: bool = False) -> TTSService:
     """Piper with the voice for the language (see LANGUAGES), or Kokoro for English.
 
     voice is a KOKORO_VOICES key for Kokoro, or a PIPER_VOICES key for English Piper.
@@ -426,14 +453,16 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
     Both Kokoro models wait for a natural phrase, with a bounded first chunk.
     chunking (SPEECH_CHUNKING) only changes how the online voices get the reply: "current"
     keeps it whole, "first_clause" speaks a first clause at once (PhraseAggregator).
+    local: how the voice on this PC is set in the voice room (room.knobs). both: English and Romanian together.
     """
-    tts = _local_tts(language, name, voice, chunk_first_clause=not online)
+    local = local or room.knobs({}, "local")
+    tts = _local_tts(language, name, voice, local, both, chunk_first_clause=not online)
     # Part of the reply cache's key: the two Kokoro models and Piper never share clips.
-    tts.voice_engine = tts_for_language(name, language)
+    tts.voice_engine = getattr(tts, "voice_engine", None) or tts_for_language(name, language)
+    tts.voice_model = (name, voice)
+    tts.local_speed, tts.pause_scale = local["speed"] / 100, local["pauses"] / 100
     if online:
-        tts.order, tts.online_only = tuple(online), online_only
-        tts.edge = next((one for one in online if one.place == "edge"), None)
-        tts.online = Online(HOST) if tts.edge else None
+        give_online(tts, online, online_only)
         tts.skip_warm_up = True
         chunks = PhraseAggregator if chunking == "first_clause" else WholeReplyAggregator
         tts._text_aggregator = chunks(
@@ -444,8 +473,57 @@ def make_tts(language: str = "en", name: str = "piper", voice: str | None = None
     return tts
 
 
-def _local_tts(language: str, name: str, voice: str | None,
+def give_online(tts, online: tuple, online_only: bool = False):
+    """Let these online voices speak before the voice on this PC."""
+    tts.order, tts.online_only = tuple(online), online_only
+    tts.edge = next((one for one in online if one.place == "edge"), None)
+    tts.online = Online(HOST) if tts.edge else None
+
+
+def online_for(settings: dict, both: bool = False) -> tuple[SpeechPlan, tuple]:
+    """The plan for these settings and its online voices."""
+    plan = plan_speech(settings, both)
+    edge = EdgeVoice(plan.voice, settings["edge_rate"], settings["edge_pitch"]) if plan.voice else None
+    return plan, online_voices(plan, settings, edge, both)
+
+
+def takes_voice(tts, settings: dict, both: bool = False) -> bool:
+    """Whether change_voice is enough for these settings: the same model on this PC, and an online voice before
+    it as there was before (the pieces a reply comes in depend on that)."""
+    return (getattr(tts, "voice_model", None) == (settings["tts"], voice_for(settings))
+            and bool(plan_speech(settings, both).online) == bool(tts.order))
+
+
+def change_voice(tts, settings: dict, both: bool = False) -> tuple:
+    """The voice room's settings for a voice that is there already, so no model is loaded again. Gives back the online
+    voices it had before; whoever calls closes them."""
+    local = room.knobs(settings, "local")
+    plan, online = online_for(settings, both)
+    before = tuple(getattr(tts, "order", ()))
+    give_online(tts, online, plan.online_only)
+    tts.local_speed, tts.pause_scale = local["speed"] / 100, local["pauses"] / 100
+    if settings["tts"] == "supertonic":
+        tts.use(local["voice"], local["careful"])
+    elif hasattr(tts, "use_polish"):
+        tts.use_polish = local["warm"]
+        if settings["kokoro_voice"] == room.OWN_MIX:
+            name, mix, accent = own_mix(local)
+            tts._settings.language = tts.language_to_service_language(accent)
+            use_mix(tts, name, mix)
+    return before
+
+
+def _local_tts(language: str, name: str, voice: str | None, local: dict, both: bool,
                chunk_first_clause: bool = True) -> TTSService:
+    if name == "supertonic":
+        from voice.supertonic import SupertonicService
+
+        class CachedSupertonic(ReplyCache, EdgeFirst, SupertonicService):
+            pass
+
+        tts = CachedSupertonic(voice=local["voice"], language=language, both=both, careful=local["careful"])
+        tts.english_delivery = language == "en"
+        return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS) if chunk_first_clause else tts
     if tts_for_language(name, language) in ENGLISH_ONLY_TTS:
         from pipecat.services.kokoro.tts import KOKORO_CACHE_DIR, KokoroTTSService, _download_file
 
@@ -462,13 +540,16 @@ def _local_tts(language: str, name: str, voice: str | None,
         selected = voice if voice in KOKORO_VOICES else "bm_george"
         accent = Language.EN_GB if selected.startswith("b") else Language.EN_US
         mix, speed = KOKORO_BLENDS.get(selected, ({selected: 1.0}, 1.0))
+        if voice == room.OWN_MIX:
+            selected, mix, accent = own_mix(local)
         tts = CachedKokoro(
             model_path=str(model_path) if name == "kokoro" else None,
             settings=KokoroTTSService.Settings(voice=next(iter(mix)), language=accent),
         )
         tts.blend_speed = speed
-        if selected in KOKORO_BLENDS:
+        if len(mix) == 2:
             add_blend(tts, selected, mix)
+        tts.use_polish = local["warm"]
         tts.english_delivery = True
         return use_first_clause_chunks(tts, KOKORO_FIRST_CHUNK_MAX_WORDS) if chunk_first_clause else tts
     if language != "en" or voice not in PIPER_VOICES:

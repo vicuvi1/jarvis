@@ -3,7 +3,6 @@
 English/Romanian switching). No Pipecat imports so plugins stay decoupled from the voice pipeline."""
 import asyncio
 import io
-import os
 import re
 from dataclasses import dataclass
 
@@ -13,10 +12,10 @@ from loguru import logger
 
 from brain.romanian import language_of
 from core.replies import spoken_part
-from core.settings import CARTESIA_KEY, env_var
-from voice import cartesia
+from voice import cartesia, room
 from voice.delivery import for_the_voice
-from voice.speech_plan import edge_voice_for, plan_speech
+from voice.services import SERVICES
+from voice.speech_plan import edge_voice_for, plan_speech, voice_key
 
 MAX_SPEAK_CHARS = 1500
 TTS_TIMEOUT_SECS = 8.0
@@ -66,20 +65,20 @@ def whole_sentences(text: str, longest: int) -> str:
 
 
 async def _openai_mp3(text: str, settings: dict) -> bytes:
-    key = env_var("OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY", "").strip()
+    key = voice_key("openai")
     if not key:
         return b""
-    voice = str(settings.get("openai_voice") or "ash")
+    knobs = room.knobs(settings, "openai")
     async with httpx.AsyncClient(timeout=TTS_TIMEOUT_SECS) as client:
         resp = await client.post(
             OPENAI_SPEECH_URL,
             headers={"Authorization": f"Bearer {key}"},
             json={
                 "model": "gpt-4o-mini-tts",
-                "voice": voice,
+                "voice": knobs["voice"],
                 "input": text,
                 "response_format": "mp3",
-            },
+            } | ({"instructions": knobs["how"]} if knobs["how"] else {}),
         )
         resp.raise_for_status()
         return resp.content
@@ -94,6 +93,17 @@ async def _edge_mp3(text: str, voice: str, rate: str = "+0%", pitch: str = "+0Hz
     return b"".join(chunks)
 
 
+async def _service_mp3(voice, text: str) -> bytes:
+    """A whole answer from one of the services with the user's own key, b"" when it has no voice for the language."""
+    try:
+        if not voice.can_say(text):
+            return b""
+        pcm = b"".join([piece async for piece in voice.stream(text)])
+    finally:
+        await voice.aclose()
+    return await asyncio.to_thread(to_mp3, pcm)
+
+
 async def _place_mp3(place: str, text: str, settings: dict, language: str) -> bytes:
     """The answer as MP3 from one of the online voices (voice/speech_plan.py PLACE_NAMES)."""
     if place == "openai":
@@ -102,7 +112,9 @@ async def _place_mp3(place: str, text: str, settings: dict, language: str) -> by
         voice = settings.get("cartesia_voice") or ""
         if language == "ro":
             voice = settings.get("cartesia_voice_ro") or voice
-        return await cartesia.speak_mp3(text, env_var(CARTESIA_KEY), voice, language, TTS_TIMEOUT_SECS)
+        return await cartesia.speak_mp3(text, voice_key(place), voice, language, TTS_TIMEOUT_SECS, room.knobs(settings, place))
+    if place in SERVICES:
+        return await _service_mp3(SERVICES[place](voice_key(place), room.knobs(settings, place), language), text)
     voice = pick_edge_voice(text, {**settings, "language": language, "both_languages": False})
     if not voice:
         return b""
@@ -147,6 +159,25 @@ async def speak_for_phone(text: str, settings: dict, known: str = "") -> Spoken:
 async def speak_mp3(text: str, settings: dict) -> bytes:
     """Turn a Jarvis reply into MP3 bytes (Telegram, calls, the phone); b"" when none may be made."""
     return (await speak_for_phone(text, settings)).audio
+
+
+def to_mp3(pcm: bytes, rate: int = 24000) -> bytes:
+    """16-bit mono samples as MP3."""
+    if not pcm:
+        return b""
+    import av
+
+    out = io.BytesIO()
+    with av.open(out, "w", format="mp3") as file:
+        stream = file.add_stream("mp3", rate=rate, layout="mono")
+        frame = av.AudioFrame(format="s16", layout="mono", samples=len(pcm) // 2)
+        frame.planes[0].update(pcm)
+        frame.sample_rate = rate
+        resampler = av.AudioResampler(format=stream.format.name, layout="mono", rate=rate, frame_size=stream.frame_size)
+        for part in [*resampler.resample(frame), *resampler.resample(None)]:
+            file.mux(stream.encode(part))
+        file.mux(stream.encode(None))
+    return out.getvalue()
 
 
 _silence: bytes | None = None

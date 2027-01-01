@@ -349,17 +349,21 @@ const GUIDE = [
   }],
   ["How do you want to talk?", () => listenChoice()],
   ["Pick a voice", () => {
-    const voices = state.settings.language === "ro" ? state.edge_voices_ro : state.edge_voices;
-    const now = state.settings[state.settings.language === "ro" ? "edge_voice_ro" : "edge_voice"];
+    const [field, voices] = state.settings.language === "ro" ? ["edge_voice_ro", state.edge_voices_ro] : ["edge_voice", state.edge_voices];
     const list = make("div", "filters");
-    const draw = (chosen) => list.replaceChildren(...Object.entries(voices).slice(0, 10).map(([key, name]) => filterButton(name, key === chosen, async () => {
-      draw(key);
-      await prefs("set_voice", key);
-      state.settings[state.settings.language === "ro" ? "edge_voice_ro" : "edge_voice"] = key;
-    })));
-    draw(now);
-    return [make("p", "", "Click one, wait a few seconds until Jarvis is ready again, then listen."), list,
-      smallButton("Listen", () => soundCheck(false))];
+    const note = make("p", "note");
+    note.setAttribute("role", "status");
+    const draw = () => list.replaceChildren(...Object.entries(voices).slice(0, 10).map(
+      ([key, name]) => filterButton(name, key === state.settings[field], async () => {
+        state.settings[field] = key;
+        draw();
+        note.textContent = "One moment…";
+        await prefs("set_voice", key);
+        note.textContent = (await prefs("room", "play", "edge", { draft: {}, text: "" })).error || "";
+      })));
+    draw();
+    return [make("p", "", "Click one to hear it. The last one you click is Jarvis's voice."), list, note,
+      make("p", "note", "More voices, your own keys and every knob are in Settings, Voice room.")];
   }],
   ["Try three things", () => {
     const list = make("div", "guide-try");

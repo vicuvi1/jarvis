@@ -20,7 +20,7 @@ from core.backup import cloud_folders, last_backup
 from core.clipboard import set_clipboard_text
 from core.plugin import BasePlugin, PluginSettings
 from core.secrets import Secrets
-from core.settings import CARTESIA_KEY, CLAUDE_KEY, DEFAULTS, env_var
+from core.settings import CARTESIA_KEY, CLAUDE_KEY, DEFAULTS, VOICE_KEYS, env_var
 from core.turns import RECORDINGS_DIR, read_samples, recording_path
 from core.what_works import ABILITIES, last_uses, verdict
 from plugins.memory.folder import JARVIS_FOLDER
@@ -28,10 +28,18 @@ from ui.everything import catalog
 from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS
 from ui.made_files import made_folders
 from ui.sync import Sync
-from voice import cartesia
+from voice import cartesia, letters, room, services
 from voice.edge import EDGE_VOICES, EDGE_VOICES_RO
 from voice.my_voice import PRINT_FILE, forget, learn
-from voice.speech_plan import order_from, order_of, plan_speech, voice_places
+from voice.room_card import room_card, voice_key_place
+from voice.speech_plan import (
+    PLACE_NAMES,
+    order_from,
+    order_of,
+    plan_speech,
+    voice_key,
+    voice_places,
+)
 
 # Asking for something small is the test of these; the other plugins test themselves.
 TEST_READS = {"google": "google__calendar_today", "todo": "todo__list", "weather": "weather__forecast",
@@ -41,7 +49,7 @@ ACCOUNTS = {"google", "todo", "weather", "telegram", "phone", "companion", "mone
 ACTIONS = {"values", "changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
            "dictated", "retype", "keep_haiku", "set_offline_model", "care", "backup_copy", "sync_folder", "sync_send",
-           "sync_take", "voice_route", "cartesia", "listen", "services", "choose_vault", "microphones"}
+           "sync_take", "voice_route", "cartesia", "room", "listen", "services", "choose_vault", "microphones"}
 VOICE_EXTRAS = ("live_words", "talk_button", "read_key", "box_key", "only_my_voice", "both_languages")
 # Kept by Jarvis itself, about this PC, or not a choice made on the settings page
 NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_look", "alerts_until", "corrections",
@@ -202,15 +210,13 @@ class SettingsTools:
                               "Hears you" if settings["stt"] != "deepgram" else "Not used now", "Runs on this PC"),
                    from_variable("deepgram", "Deepgram", "DEEPGRAM_API_KEY",
                                  "Hears you" if settings["stt"] == "deepgram" else "Not used now")]
-        speaking = [no_account("tts-local", "The voice on this PC (Kokoro, Piper)",
+        speaking = [no_account("tts-local", "The voice on this PC (Supertonic, Kokoro, Piper)",
                                "Speaks, or takes over" if "local" in speech.places else "Not used now", "Runs on this PC"),
                     no_account("edge", "Microsoft's online voices", "Speaks" if "edge" in speech.places else "Not used now",
                                "Online, without an account")]
-        speaking.append(from_variable("tts-openai", "OpenAI speech", "OPENAI_API_KEY",
-                                      "Speaks" if "openai" in speech.places else "Not used now"))
-        speaking.append({"key": "tts-cartesia", "name": "Cartesia", "kind": "API key", "tested": None, "go": {"tab": "voice"},
-                         "used": "Speaks" if "cartesia" in speech.places else "Not used now",
-                         "state": "ready" if env_var(CARTESIA_KEY) else "missing", "source": self.cartesia_key()})
+        speaking += [{"key": f"tts-{place}", "name": PLACE_NAMES[place], "kind": "API key", "tested": None, "go": {"tab": "room", "voice": place},
+                      "used": "Speaks" if place in speech.places else "Not used now",
+                      "state": "ready" if voice_key(place) else "missing", "source": voice_key_place(place)} for place in VOICE_KEYS]
         kinds = {"google": "Sign-in with Google (OAuth)", "companion": "Pairing code on your phone", "weather": "No account"}
         links = [{"key": one["key"], "name": one["name"], "used": one["note"],
                   "kind": kinds.get(one["key"], "Key or token in the plugin's own settings"),
@@ -361,11 +367,60 @@ class SettingsTools:
         both = bool(values.get("both_languages")) and values["language"] in ("en", "ro")
         return plan_speech(values, both).lines()
 
-    def cartesia_key(self) -> str:
-        """Where Cartesia's key is kept, in words. The key itself never goes to the page."""
-        if Secrets("app").get(CARTESIA_KEY):
-            return "Windows Credential Manager"
-        return f"Environment variable {CARTESIA_KEY} on this PC" if env_var(CARTESIA_KEY) else "No key yet"
+    def room(self, what: str = "", place: str = "", value=None) -> dict:
+        """The voice room. what: "" (only look), "key" (value: {"key", "region"}), "remove", "voices", "free_only"
+        (value: on), "play" (value: {"draft", "text"}), "again" and "use" (value: a take's number).
+        Gives {places: {place: ...}, order, takes, error}; "voices" gives {en, ro, error}."""
+        error, settings = "", self.app.settings
+        if place not in PLACE_NAMES and what not in ("", "again", "use"):
+            return {"error": "That voice isn't there any more."}
+        if what == "voices":
+            return self.room_voices(place)
+        if what in ("play", "again"):
+            return self.app.play_take(what, place, value)
+        if what == "key":
+            error = self.save_voice_key(place, value if isinstance(value, dict) else {})
+        elif what == "remove" and place in VOICE_KEYS:
+            Secrets("app").delete(VOICE_KEYS[place])
+            settings.set("voice_order", [one for one in order_of(settings.all()) if one != place] or ["local"])
+            self.app.settings_changed({"voice_order"})
+        elif what == "free_only" and place in letters.CAN_BILL:
+            letters.set_free_only(place, value is True)
+        elif what == "use" and (chosen := self.app.takes.settings_of(value, settings.all())):
+            self.app.save_settings(chosen)
+        return room_card(settings.all()) | {"takes": self.app.takes.listed(), "error": error}
+
+    def save_voice_key(self, place: str, given: dict) -> str:
+        """Why the key wasn't saved, "" when it was. Checking it uses nothing of the free amount."""
+        key, region = str(given.get("key") or "").strip(), {"region": str(given.get("region") or "").strip().lower()}
+        if not key or place not in VOICE_KEYS or place == "cartesia":
+            return "Paste your key first."
+        now = self.app.settings.all()
+        change = room.clean({place: region}) if "region" in room.KNOBS[place] else {}
+        if "region" in room.KNOBS[place] and not change:
+            return "Write the region too, like westeurope or eu-central-1."
+        knobs = room.knobs({"voice_room": room.merged(now["voice_room"], change)}, place)
+        problem, found = services.key_problem(place, key, knobs)
+        if problem:
+            return problem
+        Secrets("app").set(VOICE_KEYS[place], key)
+        picked = {field: knobs[field] if knobs[field] in found[language] else next(iter(found[language]), "")
+                  for field, language in (("voice", "en"), ("voice_ro", "ro")) if field in knobs}
+        if place == "elevenlabs":
+            picked["voice_ro"] = ""  # each of its voices speaks Romanian too
+        self.app.settings.set("voice_room", room.merged(now["voice_room"], {place: change.get(place, {}) | picked}))
+        order = order_of(now)
+        self.app.settings.set("voice_order", list(order if place in order else order_from([place, *order])))
+        self.app.settings_changed({"voice_order", "voice_room"})
+        return ""
+
+    def room_voices(self, place: str) -> dict:
+        """{"en": {id: name}, "ro": {...}, "error"}"""
+        try:
+            return services.voices(place, voice_key(place), room.knobs(self.app.settings.all(), place)) | {"error": ""}
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+            logger.warning(f"The voices of {place} didn't load: {type(error).__name__}")
+            return {"en": {}, "ro": {}, "error": "The list of voices didn't load. Your voice stays as it is."}
 
     def cartesia(self, what: str = "", value=None) -> dict:
         """Cartesia's card on the voice page. what: "key" (save it when Cartesia takes it, and let it speak
@@ -386,7 +441,7 @@ class SettingsTools:
         elif what == "voices":
             return self.cartesia_voices()
         return {"has_key": bool(env_var(CARTESIA_KEY)), "saved_here": bool(Secrets("app").get(CARTESIA_KEY)),
-                "source": self.cartesia_key(), "order": list(order_of(self.app.settings.all())), "places": voice_places(),
+                "source": voice_key_place("cartesia"), "order": list(order_of(self.app.settings.all())), "places": voice_places(),
                 "credits": cartesia.credits(), "error": error}
 
     def save_cartesia_key(self, key: str) -> str:

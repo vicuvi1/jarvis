@@ -39,7 +39,7 @@ hiddenimports = [
 ]
 for package in ["webview", "faster_whisper", "ctranslate2", "onnxruntime", "piper", "piper_tts",
                 "moonshine_voice", "onnx_asr", "tokenizers", "clr_loader", "pythonnet",
-                "comtypes", "pycaw", "pipecat_resampler", "kokoro_onnx", "espeakng_loader",
+                "comtypes", "pycaw", "pipecat_resampler", "kokoro_onnx", "supertonic", "espeakng_loader",
                 "phonemizer", "winrt", "googleapiclient", "google_auth_oauthlib", "google.auth",
                 "google.oauth2", "httplib2", "oauthlib", "requests_oauthlib", "pypdf", "livekit",
                 "aiortc", "aioice", "pylibsrtp", "playwright", "fpdf", "docx", "openpyxl", "pptx", "matplotlib", "edge_tts", "av", "certifi", "psutil", "tzdata"]:
@@ -61,7 +61,7 @@ datas.append((str(pack(Path("build") / "stamp")), "."))  # what changed in each 
 datas.append((str(review_manifest(Path("build") / "stamp")), "."))  # what the checks found in this source (Growth)
 datas.append((str(pack_source(Path("build") / "stamp", Path("."))), "."))  # Jarvis's own source, for Growth's night shift
 for distribution in ["pipecat-ai", "jarvis", "piper-tts", "pywebview", "pycaw",
-                     "onnx-asr", "kokoro-onnx", "google-api-python-client", "google-auth"]:
+                     "onnx-asr", "kokoro-onnx", "supertonic", "google-api-python-client", "google-auth"]:
     datas += copy_metadata(distribution, recursive=True)
 
 analysis = Analysis(

@@ -10,6 +10,7 @@ import socket
 import time
 from contextlib import aclosing
 
+import av
 import httpx
 from loguru import logger
 
@@ -116,6 +117,24 @@ class OnlineVoice:
             self.rest()
 
 
+class Mp3Decoder:
+    """MP3 bytes in, 16-bit mono PCM at 24 kHz out, piece by piece."""
+
+    def __init__(self):
+        self.codec = av.CodecContext.create("mp3", "r")
+        self.resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
+
+    def feed(self, data: bytes | None) -> bytes:
+        pcm = []
+        for packet in [*self.codec.parse(data), *([None] if data is None else [])]:
+            try:
+                frames = self.codec.decode(packet)
+            except av.error.InvalidDataError:
+                continue  # a title or cover before the sound: players skip it too
+            pcm += [part.to_ndarray().tobytes() for frame in frames for part in self.resampler.resample(frame)]
+        return b"".join(pcm)
+
+
 async def in_time(pieces):
     """The pieces of sound. Raises FirstAudioTimeout or StallTimeout when they take too long."""
     limit, too_late = FIRST_AUDIO_TIMEOUT, FirstAudioTimeout
@@ -148,6 +167,14 @@ class HttpVoice(OnlineVoice):
 
     def body(self, text: str) -> dict:
         raise NotImplementedError
+
+    def request(self, text: str) -> dict:
+        """What is sent for a phrase, as httpx takes it."""
+        return {"url": self.url, "headers": self.headers(), "json": self.body(text)}
+
+    def decoder(self) -> Mp3Decoder | None:
+        """What turns the answer into plain samples, None when it is that already."""
+        return None
 
     def refusal(self, reply: httpx.Response) -> Refused:
         return KeyRefused() if reply.status_code in (401, 403) else Refused()
@@ -186,10 +213,17 @@ class HttpVoice(OnlineVoice):
         self._warmed = time.monotonic()
 
     async def _fetch(self, text: str):
-        async with self.client().stream("POST", self.url, headers=self.headers(), json=self.body(text)) as reply:
+        async with self.client().stream("POST", **self.request(text)) as reply:
             if reply.status_code != 200:
                 await reply.aread()
                 raise self.refusal(reply)
+            if decoder := self.decoder():
+                async for data in reply.aiter_bytes():
+                    if data and (pcm := decoder.feed(data)):
+                        yield pcm
+                if pcm := decoder.feed(None):
+                    yield pcm
+                return
             half = b""  # a 16-bit sample can arrive in two parts
             async for data in reply.aiter_bytes():
                 data = half + data

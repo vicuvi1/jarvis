@@ -131,14 +131,15 @@ def test_bad_rate_and_pitch_fall_back_to_normal():
     assert edge.RATE.fullmatch("-20%") and edge.PITCH.fullmatch("+5Hz")
 
 
-def test_openai_is_offered_only_with_a_key_and_cartesia_always(monkeypatch):
+def test_every_voice_is_offered_and_ready_only_with_its_key(monkeypatch):
     monkeypatch.delenv("TTS_ENGINE", raising=False)
 
     def keys(have):
         monkeypatch.setattr(speech_plan, "env_var", lambda name: "key" if name == have else None)
 
     keys(None)
-    assert set(voice_places()) == {"edge", "cartesia", "local"} and not voice_places()["cartesia"]["ready"]
+    assert [place for place, one in voice_places().items() if one["ready"]] == ["edge", "local"]
+    assert {"cartesia", "elevenlabs", "speechify", "azure", "polly", "openai"} < set(voice_places())
     # Without its key a service is replaced by the voice on this PC, never by another company's
     # online voice (voice settings 02; it used to become "auto", which is edge-tts).
     assert plan_speech(SETTINGS | {"tts_engine": "openai"}).places == ("local",)
@@ -147,7 +148,7 @@ def test_openai_is_offered_only_with_a_key_and_cartesia_always(monkeypatch):
     assert voice_places()["openai"]["ready"]
     assert plan_speech(SETTINGS | {"tts_engine": "openai"}).places == ("openai", "local")
     keys("CARTESIA_API_KEY")
-    assert voice_places()["cartesia"]["ready"] and "openai" not in voice_places()
+    assert voice_places()["cartesia"]["ready"] and not voice_places()["openai"]["ready"]
     assert plan_speech(SETTINGS | {"tts_engine": "cartesia"}).places == ("cartesia", "local")
 
 
