@@ -150,7 +150,7 @@ class Android:
 
     async def log(self) -> str:
         """What the phone wrote down about the app."""
-        return "\n".join([line for line in (await self.shell("logcat -d -t 4000")).splitlines() if WORTH_READING.search(line)][-300:])
+        return "\n".join([line for line in (await self.shell("logcat -d")).splitlines() if WORTH_READING.search(line)][-400:])
 
 
 STICKS_OUT = """[...document.querySelectorAll("body *")].filter((one) => one.checkVisibility() &&
@@ -222,8 +222,13 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         print("BEFORE THE RING", datetime.now(), "lines", list(companion.app_lines.values()), "pages", companion.listeners)
         lines = list(companion.app_lines)
         rings, _ = await companion.ringer.ring("The laundry is done.")
-        await asyncio.sleep(3)
-        print("AFTER IT", datetime.now(), "same lines", lines == list(companion.app_lines), "waiting", [line.qsize() for line in companion.app_lines], companion.ringer.now)
+
+        async def tell():
+            for _ in range(10):
+                await asyncio.sleep(2)
+                print("AFTER IT", datetime.now(), "same lines", lines == list(companion.app_lines), "waiting", [line.qsize() for line in companion.app_lines], companion.ringer.now)
+
+        telling = asyncio.create_task(tell())  # noqa: F841
         assert rings
         await phone.until_front("RingActivity")
         where = {words: await phone.sees(words) for words in ("Answer", "Decline")}
@@ -264,8 +269,8 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         phone.check("RingActivity" not in await phone.in_front(), "the call's screen stays after declining")
         assert await companion.notify("Your timer is over.") == 1
         await phone.unlock_for_good()
-        await phone.shell("cmd statusbar expand-notifications")
         for _ in range(15):
+            await phone.shell("cmd statusbar expand-notifications")  # unlocking may close them once more
             if note_shown := "Your timer is over." in " ".join(text for text, *_ in await phone.nodes()):
                 break
             await asyncio.sleep(1)
@@ -327,6 +332,28 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
             "g-dock-layer": f"({style})('#dock {{ will-change: transform }}')",
             "h-plain": f"({style})('')",
         }
+        tries = {"a-plain": LOOKS["chat"]}
+        import base64
+        pid = (await phone.shell(f"pidof {APP}")).strip()
+        await phone.page(LOOKS["chat"])
+        await asyncio.sleep(2)
+        await phone.picture("strip-screen")
+        await phone.adb("forward", "tcp:9333", f"localabstract:webview_devtools_remote_{pid}")
+        async with aiohttp.ClientSession() as session:
+            async with session.get("http://127.0.0.1:9333/json") as tabs:
+                address = json.loads(await tabs.text())[0]["webSocketDebuggerUrl"]
+            async with session.ws_connect(address, max_msg_size=0) as ws:
+                await ws.send_json({"id": 7, "method": "Page.captureScreenshot", "params": {"format": "png"}})
+                while (got := await ws.receive_json(timeout=30)).get("id") != 7:
+                    pass
+        Image.open(BytesIO(base64.b64decode(got["result"]["data"]))).convert("RGB").resize((540, 1158)).save(PICTURES / "90-strip-webview.jpg")
+        await phone.shell("input keyevent HOME")
+        await asyncio.sleep(2)
+        await phone.shell(f"am start -n {APP}/app.jarvis.phone.MainActivity")
+        await asyncio.sleep(3)
+        await phone.picture("strip-after-home")
+        print("RENDERER", (await phone.shell("getprop debug.hwui.renderer")).strip(), (await phone.shell(f"dumpsys gfxinfo {APP} | grep -i pipeline")).strip())
+        tries = {}
         for name, what in tries.items():
             await phone.page(what)
             await asyncio.sleep(1.5)

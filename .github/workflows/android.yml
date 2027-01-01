@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        attempt: [1, 2, 3, 4]
+        attempt: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -80,12 +80,13 @@ jobs:
       - name: The app on the phone
         run: |
           mkdir pictures
+          if [ "${{ matrix.attempt }}" -gt 4 ]; then adb shell setprop debug.hwui.renderer skiagl; fi
           ANDROID_APK="$(ls apk/*.apk)" ANDROID_PICTURES=pictures xvfb-run -a python -m pytest -q -s -p no:cacheprovider tests/test_android_app.py
       - name: What the phone showed
         if: always()
         run: |
           tail -30 emulator.txt || true
           free -m; sudo dmesg | tail -15
-          grep -E "JarvisRing|ANR|AndroidRuntime|Exception|	at " pictures/log.txt | tail -150 || true
+          grep -E "JarvisRing|ANR|AndroidRuntime" pictures/log.txt | grep -v "	at " | tail -150 || true
           tail -60 pictures/log.txt || true
           for one in pictures/*.jpg; do echo "PICTURE $one $(base64 -w0 "$one")"; done
