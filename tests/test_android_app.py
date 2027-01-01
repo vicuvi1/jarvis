@@ -72,9 +72,8 @@ class Android:
         await self.picture("missing")
         raise AssertionError(f"“{words}” isn't on the screen, but: {[text for text, *_ in shown]}")
 
-    async def tap(self, words: str):
-        x, y = await self.sees(words)
-        await self.shell(f"input tap {x} {y}")
+    async def press(self, place: tuple[int, int]):
+        await self.shell(f"input tap {place[0]} {place[1]}")
 
     async def page(self, script: str):
         """Runs a script in the page inside the app (the debug build allows it)."""
@@ -210,10 +209,10 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         rings, _ = await companion.ringer.ring("The laundry is done.")
         assert rings
         await phone.until_front("RingActivity")
-        await phone.sees("Answer")
+        where = {words: await phone.sees(words) for words in ("Answer", "Decline")}
         await phone.picture("rings-locked")
         phone.check("The laundry is done." not in [text for text, *_ in await phone.nodes()], "a locked phone shows why Jarvis calls")
-        await phone.tap("Answer")
+        await phone.press(where["Answer"])
         await until(lambda: companion.ringer.last and companion.ringer.last.state == "answered", 20)
         await phone.until_front("MainActivity")
         await until(lambda: calls and calls[-1].joined.is_set(), 40)
@@ -233,8 +232,11 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await until(lambda: not companion.listeners, 30)
         assert (await companion.ringer.ring("Dinner?"))[0]
         await phone.until_front("RingActivity")
-        await phone.tap("Decline")
-        await until(lambda: companion.ringer.last.state == "declined", 20)
+        await asyncio.sleep(1)
+        await phone.press(where["Decline"])  # a slow emulator needs half a minute to say where a button is
+        await until(lambda: not companion.ringer.now, 50)
+        phone.check(companion.ringer.last.state == "declined", f"declined on the phone, but it was {companion.ringer.last.state}")
+        phone.check("RingActivity" not in await phone.in_front(), "the call's screen stays after declining")
         assert await companion.notify("Your timer is over.") == 1
         await phone.unlock_for_good()
         await phone.shell("cmd statusbar expand-notifications")
@@ -282,6 +284,9 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.shell(f"am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n {APP}/app.jarvis.phone.BootReceiver")
         await until(lambda: companion.app_lines, 30)
         assert not phone.wrong, "\n".join(phone.wrong)
+    except BaseException:
+        await phone.picture("when-it-failed")
+        raise
     finally:
         print("\n".join(["what isn't right:", *phone.wrong]))
         (PICTURES / "log.txt").write_text(await phone.shell("logcat -d -t 3000 | grep -iE 'jarvis|AndroidRuntime|chromium' | tail -300"))

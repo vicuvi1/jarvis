@@ -17,6 +17,8 @@ import androidx.core.view.WindowInsetsCompat
  */
 class RingActivity : ComponentActivity() {
 
+    private val close: () -> Unit = { finish() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -42,7 +44,7 @@ class RingActivity : ComponentActivity() {
             startService(RingService.declineIntent(this))
             finish()
         }
-        RingService.onSilence = ::finish
+        RingService.onSilence = close
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -51,7 +53,8 @@ class RingActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) RingService.onSilence = null
+        // Android can destroy this screen after the one of the next call was made: that one keeps its own
+        if (RingService.onSilence === close) RingService.onSilence = null
         super.onDestroy()
     }
 }

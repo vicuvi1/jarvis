@@ -12,6 +12,8 @@ import java.net.URI
 import kotlin.concurrent.thread
 
 private const val CONNECT_MS = 15000
+private const val DECLINE_TRIES = 4
+private const val DECLINE_AGAIN_MS = 1500L
 const val SILENCE_MS = 10 * 60000 // the PC says something every four minutes (APP_BEAT_SECS in server.py)
 
 /**
@@ -61,21 +63,28 @@ class Inbox(private val origin: String, private val token: String, private val g
                 setRequestProperty("Authorization", "Bearer $token")
             }
 
-        /** Tells the PC that the user doesn't take this call. */
+        /** Tells the PC that the user doesn't take this call. A phone that just woke up may have no network yet. */
         fun decline(origin: String, token: String, ring: String) {
             thread(name = "jarvis-decline") {
-                try {
-                    request(origin, token, "/api/ring/decline").run {
-                        readTimeout = CONNECT_MS
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json")
-                        outputStream.use { it.write(JSONObject().put("id", ring).toString().toByteArray()) }
-                        responseCode
-                        disconnect()
-                    }
-                } catch (_: IOException) { // then it goes on ringing there until its time is over
+                repeat(DECLINE_TRIES) {
+                    if (declined(origin, token, ring)) return@thread
+                    Thread.sleep(DECLINE_AGAIN_MS)
                 }
             }
+        }
+
+        private fun declined(origin: String, token: String, ring: String): Boolean = try {
+            request(origin, token, "/api/ring/decline").run {
+                readTimeout = CONNECT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                outputStream.use { it.write(JSONObject().put("id", ring).toString().toByteArray()) }
+                responseCode
+                disconnect()
+                true
+            }
+        } catch (_: IOException) {
+            false
         }
     }
 }
