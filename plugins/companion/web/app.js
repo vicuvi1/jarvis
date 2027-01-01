@@ -93,10 +93,38 @@ function showStart() {
   const talked = $("chat").childElementCount > 0;
   $("start").hidden = talked;
   $("chat").hidden = !talked;
+  showToEnd();
   showWhere();
 }
 
 const chatTitle = () => $("chat").querySelector(".msg.you")?.textContent.replace(/\s+/g, " ").trim() || "";
+
+/* A finger held on something you said: copy it, or change it and ask again. */
+let heldWords = "";
+$("chat").addEventListener("contextmenu", (event) => {
+  const mine = event.target.closest(".msg.you");
+  if (!mine) return;
+  event.preventDefault();
+  tick();
+  heldWords = mine.textContent;
+  $("said-words").textContent = heldWords;
+  openLayer($("said-sheet"));
+});
+$("said-copy").onclick = () => {
+  closeLayer($("said-sheet"));
+  copyText(heldWords, "Copied.");
+};
+$("said-change").onclick = () => {
+  closeLayer($("said-sheet"));
+  $("ask").value = heldWords;
+  fitAsk();
+  $("ask").focus();
+};
+
+/* While you read further up, a button leads back to the newest line. */
+const showToEnd = () => ($("to-end").hidden = $("chat").hidden || $("chat").scrollHeight - $("chat").scrollTop - $("chat").clientHeight < 240);
+$("chat").addEventListener("scroll", showToEnd, { passive: true });
+$("to-end").onclick = () => $("chat").scrollTo({ top: $("chat").scrollHeight, behavior: still.matches ? "auto" : "smooth" });
 
 /* The end of a short line, the beginning of a long answer. */
 function bringIntoView(message) {
@@ -255,6 +283,7 @@ const SLOW_MS = 60000;
 async function ask(text) {
   if (viewing) showChat(0);
   if (tab !== "chat") openTab("chat");
+  tick();
   addMessage("you", text);
   const pending = addMessage("jarvis waiting", "Thinking…");
   sending += 1;
@@ -296,6 +325,7 @@ function showReply(pending, text, requestId) {
   pending.className = "msg jarvis new";
   pending.removeAttribute("aria-busy");
   renderReply(pending, text);
+  if (pending.steps) pending.prepend(finishedSteps(pending.steps));
   addActs(pending, text, requestId);
   if (follow) bringIntoView(pending);
   if (pending.call !== call.id) return; // the answer to a call that ended is shown, never spoken in the next
@@ -306,17 +336,44 @@ function showReply(pending, text, requestId) {
 const HALF_A_ROW = /\n\|[^\n]*$/; // of a table: shown once it is whole
 const atTheEnd = () => $("chat").scrollHeight - $("chat").scrollTop - $("chat").clientHeight < 60;
 
-/* The answer while it is being written: the words so far, and under them what Jarvis is doing. The page
-   follows until the answer fills the screen, never once the user has scrolled. The screen reader waits
-   for the whole answer. */
-function showPart(pending, { text, step }) {
+/* One line for each thing Jarvis did: an icon, plain words, and what it was about (ui/web/steps.js). */
+function stepLine(step) {
+  const line = make("div", `step-line ${step.status}`);
+  const words = make("span", "", stepWords(step));
+  const about = ["running", "ok"].includes(step.status) && (stepFile(step) || step.detail);
+  if (about) words.append(" ", make("small", "", about));
+  line.append(step.status === "running" ? make("i", "working") : stepIcon(step), words);
+  return line;
+}
+
+const stepLines = (steps) => steps.flatMap((step) => [stepLine(step), sourceChips(step)].filter(Boolean));
+
+/* Under the finished answer the steps are one line to open; a single step just stands there. */
+function finishedSteps(steps) {
+  const over = steps.map((step) => (step.status === "running" ? { ...step, status: "ok" } : step));
+  const box = make(over.length > 1 ? "details" : "div", "steps");
+  if (over.length > 1) box.append(make("summary", "", `${over.length} steps`));
+  box.append(...stepLines(over));
+  return box;
+}
+
+/* The answer while it is being written: what Jarvis did so far, then the words so far. The page follows
+   until the answer fills the screen, never once the user has scrolled. The screen reader waits for the
+   whole answer. */
+function showPart(pending, { text, steps }) {
   const follow = atTheEnd();
   pending.dataset.live = "1";
   pending.setAttribute("aria-busy", "true");
-  pending.classList.toggle("waiting", !text);
+  pending.classList.toggle("waiting", !text && !steps?.length);
   if (text) renderReply(pending, text.replace(HALF_A_ROW, ""));
   else pending.replaceChildren();
-  if (step || !text) pending.append(make("p", "step", step ? `${step}…` : "Thinking…"));
+  if (steps?.length) {
+    pending.steps = steps;
+    const box = make("div", "steps");
+    box.append(...stepLines(steps));
+    if (!text && !steps.some((step) => step.status === "running")) box.append(stepLine({ title: "Thinking…", status: "running" }));
+    pending.prepend(box);
+  } else if (!text) pending.append(make("p", "", "Thinking…"));
   if (follow) bringIntoView(pending);
 }
 
@@ -539,6 +596,7 @@ async function answer(approval, yes) {
     try {
       const { said } = await (await post(`/api/approvals/${approval.id}`, { yes, pin })).json();
       toast(said);
+      tick();
       return showApprovals(state.approvals.filter((one) => one.id !== approval.id));
     } catch (error) {
       if (error.message !== "Wrong PIN.") return toast(error.message, true);

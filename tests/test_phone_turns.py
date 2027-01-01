@@ -94,11 +94,12 @@ def test_the_phone_sees_the_answer_grow_and_what_jarvis_does(engine):  # noqa: F
     voice.loop.call_soon_threadsafe(voice._show_work)
     wait(voice, 0.3)
     who = {"request_id": "phone0000001", "channel": "phone"}
-    assert parts == [{"text": "", "step": "Check today's calendar", **who}]
+    calendar = {"title": "Check today's calendar", "tool": "google__calendar_today", "detail": "", "status": "running", "sources": None}
+    assert parts == [{"text": "", "step": "Check today's calendar", "steps": [calendar], **who}]
     voice.work.end_step("call1", "ok")
     words(voice, "Two ", "meet", "ings ")
     wait(voice, 0.3)
-    assert parts[1:] == [{"text": "Two meetings", "step": "", **who}], "quick pieces go together"
+    assert parts[1:] == [{"text": "Two meetings", "step": "", "steps": [calendar | {"status": "ok"}], **who}], "quick pieces go together"
     words(voice, "today.")
     answer(voice, "Two meetings today.")
     wait(voice, 0.3)

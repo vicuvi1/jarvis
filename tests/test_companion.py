@@ -131,10 +131,10 @@ async def test_parts_of_an_answer_go_to_the_phone_that_asked_and_never_crowd_out
     await publish("reply_part", {"text": "At the PC", "step": "", "request_id": "pc0000000001", "channel": "typed"})
     assert queue.empty()
     for _ in range(300):  # a phone that doesn't read
-        await publish("reply_part", {"text": "Two", "step": "", "request_id": request_id, "channel": "phone"})
+        await publish("reply_part", {"text": "Two", "step": "", "steps": [], "request_id": request_id, "channel": "phone"})
     await publish("reply", {"text": "Two meetings.", "request_id": request_id})
     events = [queue.get_nowait() for _ in range(queue.qsize())]
-    assert events[0] == {"type": "part", "request_id": request_id, "text": "Two", "step": ""}
+    assert events[0] == {"type": "part", "request_id": request_id, "text": "Two", "step": "", "steps": []}
     assert len(events) <= 51 and events[-1]["type"] == "reply" and other.empty()
 
 

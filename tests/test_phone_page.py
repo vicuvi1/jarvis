@@ -269,13 +269,55 @@ async def test_a_question_and_its_answer(companion, app):  # noqa: F811
     await use(companion, USUAL, talk)
 
 
+STEPS = [{"title": "Check today's calendar", "tool": "google__calendar_today", "detail": "", "status": "running"},
+         {"title": "Search the web", "tool": "web__search", "detail": "trains to Brașov", "status": "ok",
+          "sources": [{"title": f"Page {n}", "url": f"https://www.site{n}.ro/a"} for n in range(6)]}]
+
+
+async def test_what_jarvis_did_for_an_answer(companion, app):  # noqa: F811
+    bus, loop, asked = companion.manager.bus, asyncio.get_running_loop(), []
+    bus.subscribe("ask", lambda question: asked.append(question["request_id"]) or asyncio.sleep(0))
+
+    def tell(topic, **event):
+        asyncio.run_coroutine_threadsafe(bus.publish(topic, {"request_id": asked[-1], "channel": "phone", "step": "", **event}), loop).result(5)
+
+    def talk(phone):
+        page, last = phone.page, phone.page.locator("#chat .msg.jarvis").last
+        page.click("#chips button")
+        expect(last).to_have_text("Thinking…")
+        tell("reply_part", text="", steps=[STEPS[0] | {"status": "ok"}, STEPS[1] | {"status": "running", "sources": []}])
+        expect(last.locator(".step-line")).to_have_text(["Checked today's calendar", "Searching the web trains to Brașov"])
+        tell("reply_part", text="There are two.", steps=[STEPS[0] | {"status": "ok"}, STEPS[1]])
+        expect(last.locator(".step-source:visible")).to_have_count(4)
+        assert phone.sticks_out() == []
+        tell("reply", text="There are two trains.\n---\n" + "\n".join(f"- Train {n}" for n in range(60)))
+        expect(last.locator("summary")).to_have_text("2 steps")
+        expect(last.locator(".step-line").first).to_be_hidden()
+        last.locator("summary").click()
+        expect(last.locator(".step-line").first).to_be_visible()
+        assert last.evaluate("node => node.firstElementChild.className") == "steps", "what it did stands before what it says"
+
+        expect(page.locator("#to-end")).to_be_visible()  # the long answer begins at the top of the screen
+        page.click("#to-end")
+        expect(page.locator("#to-end")).to_be_hidden()
+
+        page.evaluate("document.querySelector('.msg.you').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))")
+        said = page.inner_text("#chat .msg.you")
+        assert page.inner_text("#said-words") == said and phone.sticks_out() == []
+        page.click("#said-change")
+        expect(page.locator("#said-sheet")).to_be_hidden()
+        assert page.input_value("#ask") == said and page.is_visible("#send")
+
+    await use(companion, GALAXY, talk)
+
+
 async def test_an_answer_grows_while_it_is_written(companion, app):  # noqa: F811
     bus, loop, asked = companion.manager.bus, asyncio.get_running_loop(), []
 
     async def on_ask(question):
         asked.append(question["request_id"])
         # Before the page even has the answer to its request
-        await bus.publish("reply_part", {**question, "text": "", "step": "Check today's calendar"})
+        await bus.publish("reply_part", {**question, "text": "", "step": "Check today's calendar", "steps": [STEPS[0]]})
 
     bus.subscribe("ask", on_ask)
 
@@ -285,7 +327,7 @@ async def test_an_answer_grows_while_it_is_written(companion, app):  # noqa: F81
     def talk(phone):
         chat, last = phone.page.locator("#chat"), phone.page.locator("#chat .msg.jarvis").last
         phone.page.click("#chips button")
-        expect(last).to_have_text("Check today's calendar…")
+        expect(last).to_have_text("Checking today's calendar")
         long = "Two meetings.\n---\n" + "\n".join(f"- Meeting {n}" for n in range(60))
         tell("reply_part", text=long, step="")
         expect(last.locator("li")).to_have_count(60)
@@ -302,7 +344,8 @@ async def test_an_answer_grows_while_it_is_written(companion, app):  # noqa: F81
         expect(last.locator("li")).to_have_count(61)
         assert chat.evaluate("node => node.scrollTop") == 0, "someone who reads the start stays there"
         tell("reply", text="Two meetings.")
-        expect(last).to_have_text("Two meetings.")
+        expect(last.locator(".spoken")).to_have_text("Two meetings.")
+        expect(last.locator(".step-line")).to_have_text("Checked today's calendar")
         assert last.get_attribute("aria-busy") is None and chat.locator(".msg").count() == 2
         assert phone.sticks_out() == []
 

@@ -211,8 +211,28 @@ a.button { display: flex; align-items: center; justify-content: center; backgrou
 @keyframes wait { 50% { transform: scale(0.62); opacity: 0.45; } }
 @keyframes arrive { from { transform: translateY(8px); opacity: 0; } }
 .sent-photo { align-self: flex-end; width: 44%; max-height: 240px; object-fit: cover; border-radius: var(--r-lg); }
-.msg .step { margin: 0; color: var(--muted); font: 500 var(--fs-ui)/1.45 var(--font); }
-.msg > * + .step { margin-top: 0.8em; }
+/* What Jarvis did for an answer (steps.js) */
+.steps { display: grid; gap: 9px; margin-bottom: 14px; color: var(--muted); font: 500 var(--fs-ui)/1.4 var(--font); }
+.steps:last-child { margin-bottom: 0; }
+details.steps { display: block; }
+.steps summary { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; margin: -12px 0; list-style: none; cursor: pointer; }
+.steps summary::-webkit-details-marker { display: none; }
+.steps summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: translateX(-2px) rotate(-45deg); }
+.steps[open] summary { margin-bottom: 0; }
+.steps[open] summary::after { transform: translateY(-2px) rotate(45deg); }
+.steps[open] > * + * { margin-top: 9px; }
+.step-line { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 10px; }
+.step-line > span:last-child { overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
+.step-line small { margin-left: 4px; }
+.step-line svg { display: block; width: 20px; height: 20px; }
+.step-line.error svg { color: var(--danger); }
+.step-line.asking svg, .step-line.unknown svg { color: var(--warning); }
+.step-line .working { width: 12px; height: 12px; margin: 4px; border: 3px solid var(--accent); border-radius: 50%; animation: wait 1.5s ease-in-out infinite; }
+.step-sources { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 30px; }
+.step-sources button { min-width: 44px; min-height: 44px; margin: -6px 0; padding: 0; gap: 0; border: 0; background: none; color: var(--soft); font-size: var(--fs-small); font-weight: 500; }
+.step-source { padding-right: 10px !important; }
+.step-source i { display: grid; place-items: center; width: 20px; height: 20px; margin-right: 6px; border-radius: 50%; background: var(--surface-3); color: var(--soft); font: 600 11px var(--font); }
+.step-source b { overflow: hidden; max-width: 44vw; font-weight: 500; text-overflow: ellipsis; }
 .acts { display: flex; margin: -16px 0 -6px -11px; }
 .acts button { width: 44px; padding: 0; border: 0; border-radius: var(--r-full); color: var(--muted); }
 .acts svg { width: 19px; height: 19px; }
@@ -266,10 +286,14 @@ a.button { display: flex; align-items: center; justify-content: center; backgrou
 #ask-form { box-shadow: 0 4px 18px rgb(36 35 80 / .07); border-radius: 22px; }
 #ask-form:focus-within { border-color: var(--accent-line); }
 #chips button { background: var(--surface-1); }
-#chat .msg.you { background: var(--accent-soft); }
+#chat .msg.you { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); -webkit-touch-callout: none; }
+#chat { scroll-padding: 12px 0 26px; }
 
 /* The dock: what waits for a yes, ideas for a first question, and the box you write in */
-#dock { padding: 0 12px calc(10px + var(--safe-bottom)); }
+#dock { position: relative; padding: 0 12px calc(10px + var(--safe-bottom)); }
+/* The lines go under the box softly, not against an edge */
+#chat:not([hidden]) + #dock::before { content: ""; position: absolute; inset: -22px 0 100%; height: 22px; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
+#to-end { position: absolute; z-index: 1; top: -58px; left: 50%; translate: -50% 0; background: var(--surface-1); box-shadow: var(--shadow-soft); animation: arrive 0.2s var(--ease); }
 .typing #dock { padding-bottom: 8px; }
 .chips { display: flex; gap: 8px; margin: 0 -12px 10px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
@@ -416,6 +440,7 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 .links li { padding: 0; }
 .links button { flex: 1; justify-content: flex-start; gap: 14px; min-height: 56px; padding: 0 4px; border: 0; font-size: var(--fs-body); font-weight: 500; }
 .links svg { color: var(--soft); }
+#said-words { max-height: 30vh; overflow-y: auto; padding-bottom: 10px; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; color: var(--soft); white-space: pre-wrap; }
 #pin-question, #sure-question { max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; font: 400 var(--fs-heading)/1.3 var(--serif); }
 #pin-answer { margin-top: 6px; min-height: 56px; font-size: 1.5rem; letter-spacing: 0.4em; text-align: center; }
 #pin-answer::placeholder { letter-spacing: 0; font-size: 1rem; }

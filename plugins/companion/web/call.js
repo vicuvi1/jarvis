@@ -770,6 +770,7 @@ $("call-shape").onclick = () => {
   interruptCall();
 };
 $("hang-up").onclick = () => {
+  tick();
   endCall();
   closeLayer($("call-screen"));
 };

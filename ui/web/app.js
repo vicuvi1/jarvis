@@ -426,12 +426,6 @@ function foldedSteps(work, steps) {
   return fold;
 }
 
-function stepAction(label) {
-  return /^(read|reading|open|opened|edit|edited|write|wrote|inspect|check)\b.*\bfile\b|^(read|reading|open file|edit file|write file)\b/i.test(label) ? "file"
-    : /^(run|ran|running|terminal|command)\b/i.test(label) ? "command"
-    : /^(search|searching|found|find|look up|looking up)\b/i.test(label) ? "search" : "other";
-}
-
 /* What the big Dot does while a tool runs: "reading", "searching" or "acting"; "" when none runs. */
 function dotDoing(work) {
   const step = work?.status === "working" ? work.steps.findLast((one) => one.status === "running") : null;

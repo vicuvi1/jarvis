@@ -118,6 +118,7 @@
       </div>
       <div id="chat" aria-live="polite" hidden></div>
       <div id="dock">
+        <button type="button" id="to-end" class="round" aria-label="To the newest message" hidden><svg aria-hidden="true"><use href="#i-down"/></svg></button>
         <div id="home-needs" class="needs"></div>
         <div id="chips" class="chips"></div>
         <div id="app-update" class="update" role="status" hidden>
@@ -295,6 +296,16 @@
     </div>
   </dialog>
 
+  <!-- A finger held on something you said -->
+  <dialog id="said-sheet" class="sheet" aria-labelledby="said-words">
+    <i class="grabber"></i>
+    <p id="said-words"></p>
+    <ul class="rows links">
+      <li><button type="button" id="said-copy"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy</button></li>
+      <li><button type="button" id="said-change"><svg aria-hidden="true"><use href="#i-new"/></svg>Change it and ask again</button></li>
+    </ul>
+  </dialog>
+
   <dialog id="pin-dialog" class="sheet" aria-labelledby="pin-question">
     <i class="grabber"></i>
     <form method="dialog">
@@ -325,6 +336,7 @@
   </dialog>
 
   <script src="/answer.js"></script>
+  <script src="/steps.js"></script>
   <script src="/scenes.js"></script>
   <script src="/wave.js"></script>
   <script src="/phone.js"></script>

@@ -2487,17 +2487,18 @@ class VoiceEngine:
             self.part_due = self.loop.call_later(REPLY_PART_SECS, self._tell_part)
 
     def _tell_part(self):
-        """Bus topic "reply_part": the answer so far and the step Jarvis is on, as {"text", "step",
-        "request_id", "channel"}. Only while a phone question is being answered; "reply" ends it."""
+        """Bus topic "reply_part": the answer so far, the step Jarvis is on and all steps so far, as {"text",
+        "step", "steps", "request_id", "channel"}. Only while a phone question is being answered; "reply" ends it."""
         self.part_due = None
         if self.private or not self.remote_turn:
             return
-        steps = self.work.steps if self.work and self.work.status == "working" else []
+        steps = [{key: one.get(key) for key in ("title", "tool", "detail", "status", "sources")}
+                 for one in (self.work.steps if self.work else [])]
         step = next((one["title"] for one in reversed(steps) if one["status"] == "running"), "")
         text = without_next_steps(self.reply_text.strip())
-        if text or step:
+        if text or steps:
             asyncio.ensure_future(self.manager.bus.publish("reply_part", {
-                "text": text, "step": step, "request_id": self.remote_turn["request_id"],
+                "text": text, "step": step, "steps": steps, "request_id": self.remote_turn["request_id"],
                 "channel": self.remote_turn["channel"]}))
 
     def _tell_reply(self, text: str):

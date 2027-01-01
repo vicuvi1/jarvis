@@ -945,7 +945,8 @@ class CompanionPlugin(BasePlugin):
         """The answer as it is being written. Each part has the whole text so far, so a slow phone
         misses nothing when some are left out: they never take the place of the answer itself."""
         device_id = self.owners.get(part["request_id"])
-        event = {"type": "part", "request_id": part["request_id"], "text": part["text"], "step": part["step"]}
+        event = {"type": "part", "request_id": part["request_id"], "text": part["text"], "step": part["step"],
+                 "steps": part.get("steps", [])}
         for queue, owner in list(self.listeners.items()):
             if owner == device_id and queue.qsize() < EVENTS_WAITING // 2:
                 queue.put_nowait(event)

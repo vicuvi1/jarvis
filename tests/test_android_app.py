@@ -148,7 +148,7 @@ ANSWER = ("Three hotels fit.\\n---\\n| Hotel | Price | Walk |\\n|---|---|---|\\n
           "| Old Town | 78 € | 11 min |\\n\\n**The Grand** is closest to the station.")
 # What the phone shows in the last pictures: a chat, the same in the dark, the menu
 LOOKS = {
-    "chat": f"""addMessage('user', 'Find me a hotel near the station'); addMessage('jarvis', '{ANSWER}')""",
+    "chat": f"""addMessage('you', 'Find me a hotel near the station'); addMessage('jarvis', '{ANSWER}')""",
     "chat-dark": "setLook('theme', 'dark')",
     "menu-dark": "document.getElementById('menu-button').click()",
 }

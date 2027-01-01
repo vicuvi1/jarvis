@@ -317,7 +317,7 @@ async def test_the_chat_is_no_way_around_the_pin(companion, app, jarvis, morning
     await companion.client.post("/api/control/screen", json={"pin": "2468"}, headers=headers)
     night, study, screen = await everything()
     await asyncio.sleep(0.05)
-    assert study == "Exam week: done." and slept == [True] and len(looked) == 1
+    assert study == "Good luck." and slept == [True] and len(looked) == 1
 
     companion.unlocked.clear()
     companion.manager.current_request = {"request_id": "at-the-pc", "channel": "voice"}

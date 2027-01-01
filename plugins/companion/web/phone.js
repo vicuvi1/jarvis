@@ -48,6 +48,9 @@ function toggle(name, on, action) {
 /* answer.js opens links through the desktop app; here they open in the phone's browser. */
 window.pywebview = { api: { open_link: (url) => window.open(url, "_blank", "noopener") } };
 
+/* A tick in the hand when something was sent, started or answered. Phones that can't just don't. */
+const tick = () => navigator.vibrate?.(12);
+
 /* done: what to say when it worked, for a button that doesn't show it itself. */
 async function copyText(text, done = "") {
   try {
