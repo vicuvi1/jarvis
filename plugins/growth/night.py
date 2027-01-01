@@ -20,6 +20,7 @@ import subprocess
 import threading
 import time
 import zipfile
+from collections import deque
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -171,6 +172,7 @@ class NightShift:
         self.pc = lambda: ""  # the plugin says why the PC should be left alone (a low battery, heavy work)
         self.packed = PROJECT_DIR / PACKED
         self.reading, self.waits, self.rests, self.rest_until = "", "", 0, 0.0
+        self.trail = deque(maxlen=5)  # what was read just now, newest first, for the page
         create(self.store)
 
     # What the owner chose
@@ -334,6 +336,7 @@ class NightShift:
                 self.count(thrown=1)
         self.store.execute("INSERT OR REPLACE INTO night_read VALUES (?, ?, ?)", (part["digest"], part["path"], self.clock()))
         self.count(parts=1, found=good)
+        self.trail.appendleft({"path": part["path"], "line": part["first"], "lines": len(part["lines"]), "found": good})
         self.reading = ""
 
     async def request(self, system: str, words: str) -> str | None:
@@ -510,13 +513,18 @@ class NightShift:
             "ai": ai and {"name": ai["name"], "model": ai["model"], "local": bool(ai["provider"] and ai["provider"]["base_url"].startswith("http://")),
                           "priced": self.price(ai) is not None},
             "cannot": self.cannot(), "services": self.services(),
-            "now": run and {"reading": self.reading, "waits": self.waits, "parts": run["parts"], "found": run["found"],
+            "now": run and {"reading": self.reading, "waits": self.waits, "trail": list(self.trail), "parts": run["parts"], "found": run["found"],
                             "requests": run["requests"], "dollars": run["dollars"], "started": run["started"], "by": run["by_"]},
             "read": sum(area["read"] for area in areas), "all": len(parts), "areas": [area for area in areas if area["all"]],
             "nights": nights, "words": self.words(nights),
             "finds": rows(self.store, "SELECT * FROM night_finds WHERE state='open' ORDER BY kind != 'bug', id DESC LIMIT ?", SHOWN_FINDS),
             "changed": rows(self.store, "SELECT * FROM night_finds WHERE state='done' ORDER BY decided DESC LIMIT 20"),
             "counts": {state: number for state, number in self.store.execute("SELECT state, COUNT(*) FROM night_finds GROUP BY state")}}}
+
+    def view_last(self, since: float) -> str:
+        """The words for the last night, when it ended after `since`; else ""."""
+        nights = rows(self.store, "SELECT * FROM night_runs WHERE state != 'working' AND ended > ? ORDER BY id DESC LIMIT 1", since)
+        return self.words(nights) if nights else ""
 
     def words(self, nights: list[dict] | None = None) -> str:
         """The last night in one or two sentences, for the page, the voice and the phone."""

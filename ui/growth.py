@@ -21,6 +21,11 @@ def growth(app, action, value=None):
 
             chosen = app.window.create_file_dialog(webview.FileDialog.FOLDER)
             value = {"path": chosen[0] if chosen else ""}
+        if action == "night_connect" and isinstance(value, dict) and value.get("service") == "Claude" and value.get("key"):
+            # Everything of Jarvis that asks Claude gets the new key, as when it is pasted in the settings
+            if problem := app.connect_claude(str(value["key"]))["error"]:
+                raise ValueError(problem)
+            value = {"service": "Claude"}
         result = plugin.watcher.page(action, value)
         if action in ("apply_learning", "undo_learning") and result.get("changed") and not result.get("repeat"):
             app.settings_changed({result["changed"]})

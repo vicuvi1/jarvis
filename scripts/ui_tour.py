@@ -324,6 +324,35 @@ def prefs_answers():
     }
 
 
+FINDS = [
+    {"id": 2, "path": "voice/edge.py", "line": 212, "kind": "bug", "title": "A voice without sound is never put to rest", "commit_": "a1b2c3d",
+     "why": "The counter goes back to zero before it is looked at, so a broken online voice is asked again for every sentence.",
+     "before": "        self.misses = 0\n        if self.misses >= 2:\n            self.rests_until = now + REST_SECS\n        return None",
+     "after": "        self.misses += 1\n        if self.misses >= 2:\n            self.misses = 0\n            self.rests_until = now + REST_SECS\n        return None",
+     "state": "open", "decided": None},
+    {"id": 1, "path": "core/knowledge.py", "line": 88, "kind": "speed", "title": "The index is read once for every word", "commit_": "",
+     "why": "One question with all words asks the database once.", "state": "open", "decided": None,
+     "before": "    for word in words:\n        rows += db.execute(FIND, (word,)).fetchall()",
+     "after": "    rows = db.execute(FIND, (\" OR \".join(words),)).fetchall()"}]
+NIGHT = {"on": True, "start": 1, "until": 6, "parts": 60, "dollars": 1.0, "fix": True, "checkout": True, "branch": "growth/night",
+         "ai": {"name": "Kimi (Moonshot)", "model": "kimi-k3", "local": False, "priced": True}, "cannot": "", "now": None,
+         "services": [{"name": name, "page": "https://example.org", "connected": name.startswith(("Claude", "Kimi")), "local": "this PC" in name}
+                      for name in ("Claude", "OpenAI", "Google Gemini", "Groq", "OpenRouter", "Mistral", "DeepSeek", "Grok (xAI)",
+                                   "Kimi (Moonshot)", "Qwen (Alibaba)", "NVIDIA (Nemotron)", "Ollama (this PC)")],
+         "read": 412, "all": 1240, "areas": [
+             {"name": "Core", "read": 130, "all": 210, "open": 1, "done": 4}, {"name": "Brain", "read": 60, "all": 74, "open": 0, "done": 2},
+             {"name": "Voice", "read": 82, "all": 160, "open": 1, "done": 3}, {"name": "Window", "read": 90, "all": 380, "open": 0, "done": 0},
+             {"name": "Plugins", "read": 50, "all": 380, "open": 0, "done": 1}, {"name": "Phone app", "read": 0, "all": 36, "open": 0, "done": 0}],
+         "nights": [{"id": 3, "started": NOW - 30000, "parts": 60, "found": 2, "fixed": 1, "dollars": 0.31, "requests": 71, "why": "The 60 parts for one night are read."},
+                    {"id": 2, "started": NOW - 116000, "parts": 41, "found": 5, "fixed": 4, "dollars": 0.22, "requests": 50, "why": "The night was over."}],
+         "words": "I read 60 parts of my own code and found 2 things to fix. 1 fix is ready on the branch growth/night.",
+         "finds": FINDS, "changed": [FINDS[1] | {"id": 7, "state": "done", "decided": NOW - 90000, "title": "Two timers with the same name were mixed up", "path": "plugins/timers/plugin.py"}],
+         "counts": {"open": 2, "done": 10, "no": 1}}
+NIGHT_NOW = {"reading": "plugins/telegram/plugin.py", "waits": "", "parts": 12, "found": 1, "requests": 15, "dollars": 0.06, "started": NOW - 900, "by": "you",
+             "trail": [{"path": "plugins/timers/plugin.py", "line": 1, "lines": 240, "found": 1}, {"path": "core/db.py", "line": 241, "lines": 220, "found": 0},
+                       {"path": "core/db.py", "line": 1, "lines": 240, "found": 0}]}
+
+
 def say(page, words, reply, send):
     send(page, {"type": "status", "value": "listening"}, {"type": "status", "value": "thinking"},
          {"type": "user", "text": words, "spoken": True})
@@ -474,6 +503,14 @@ def screens(send):
         "updates-end": (False, False, lambda page: (updates_screen()(page), page.locator("#update-force").scroll_into_view_if_needed())),
         "light-updates": (False, False, lambda page: (page.evaluate(light), updates_screen()(page))),
         "simple-updates": (False, False, lambda page: (page.evaluate(simple), updates_screen()(page), page.evaluate("closePanels()"))),
+    }
+    night = "localStorage.setItem('jarvis-growth-room', 'night'); sampleAnswers['growth.night'] = {night: %s}; document.getElementById('growth-button').click()"
+    found |= {
+        "growth-night": (False, False, run(night % json.dumps(NIGHT))),
+        "growth-working": (False, False, run(night % json.dumps(NIGHT | {"now": NIGHT_NOW}))),
+        "growth-new": (False, True, run(night % json.dumps(NIGHT | {"ai": None, "on": False, "cannot": "Connect an AI first.", "read": 0, "finds": [], "changed": [], "nights": [],
+            "counts": {}, "words": "", "services": [one | {"connected": False} for one in NIGHT["services"]]}))),
+        "light-growth": (False, False, run(light + night % json.dumps(NIGHT))),
     }
     found["broken"] = (False, False, run("showBroken('Windows didn\\'t give Jarvis the microphone or the speakers. Another app may be holding them, or one was unplugged.')"))
     found["broken-stage"] = (True, False, found["broken"][2])

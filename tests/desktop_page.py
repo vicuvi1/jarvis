@@ -103,8 +103,9 @@ def initial_state(**changes) -> dict:
 
 
 def open_page(browser, *, width=1280, height=820, scale=1.0, reduced=False, state=None,
-              clock=False, answers=None, classic=False, offline_route=None):
+              clock=False, answers=None, classic=False, offline_route=None, room="details"):
     """A new page with the app started (status idle). Returns (page, errors).
+    room: which side of Growth opens ("details" is everything beside the night shift).
     clock: the page's timers only move with page.clock.run_for (to test the page resting)."""
     if classic:
         state = state or initial_state()
@@ -122,6 +123,8 @@ def open_page(browser, *, width=1280, height=820, scale=1.0, reduced=False, stat
     page.add_init_script(f"window.initialState = {json.dumps(state or initial_state())};")
     page.add_init_script(f"window.sampleAnswers = {json.dumps(answers or {})};")
     page.add_init_script(API_STUB)
+    if room:
+        page.add_init_script(f"localStorage.setItem('jarvis-growth-room', '{room}')")
     if clock:
         page.clock.install()
     page.goto("https://desktop.invalid/index.html" if offline_route else PAGE)

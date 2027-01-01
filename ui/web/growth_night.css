@@ -1,0 +1,103 @@
+/* The night shift in the Growth room (growth_night.js): set up, what it does now, and each finding as in a
+   code review. Everything else of the room stands behind "Details". */
+#growth[data-room="night"] > :not(.growth-head, #growth-error, #night),
+#growth[data-room="night"] :is(#growth-status, #growth-run, #growth-switch),
+#growth[data-room="details"] > #night { display: none; }
+
+#growth#growth > .growth-head { justify-content: flex-start; } /* the right corner is the timer's */
+#growth-rooms { display: inline-flex; flex: none; gap: 2px; padding: 3px; border-radius: var(--r-full); background: var(--fill); }
+#growth-rooms button { min-height: 32px; padding: 0 14px; border: 0; border-radius: var(--r-full); background: none; color: var(--muted); font: 600 var(--fs-small) var(--font); cursor: pointer; }
+#growth-rooms button:hover { color: var(--text); }
+#growth-rooms button[aria-selected="true"] { background: var(--fill-strong); color: var(--text); }
+
+#night { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+#night .thing-card { padding: 20px; gap: 14px; }
+#night p { max-width: 68ch; }
+#growth #night h3 { font-size: var(--fs-title); }
+#night code { font: var(--fs-small)/1.5 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+#night details > p { margin-top: 8px; }
+#night summary:focus-visible, #night .night-diff-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.night-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.night-line > div { display: grid; gap: 6px; min-width: 0; }
+#night .night-line > button { flex: none; width: auto; min-height: 40px; padding: 0 20px; }
+#night .night-field:not([hidden]) { display: inline-flex; flex-direction: row; align-items: center; justify-self: start; gap: 8px; color: var(--soft); }
+#night .night-field .switch { margin: 0 0 0 4px; }
+#night .night-field :is(select, input[type="number"]) { width: auto; min-height: 36px; }
+#night .night-field input[type="number"] { width: 72px; }
+#night-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 14px; border-top: 1px solid var(--edge); }
+
+/* At work: the file it reads, with a light that moves over the words, and what it just read */
+#night-live { display: grid; gap: 10px; padding: 14px 16px; border-radius: var(--r-md); background: var(--fill); }
+#night #night-reading { color: var(--text); font: var(--fs-ui)/1.5 var(--mono); overflow-wrap: anywhere; }
+#night #night-reading.waits { color: var(--muted); font-family: var(--font); }
+#night-trail { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+#night-trail li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 14px; }
+#night-trail .found span:last-child { color: var(--warning); }
+@media (prefers-reduced-motion: no-preference) {
+  body:not([data-motion="still"]) #night-reading:not(.waits) {
+    background: linear-gradient(100deg, var(--muted) 40%, var(--text) 50%, var(--muted) 60%) 0 0 / 250% 100%;
+    background-clip: text; -webkit-text-fill-color: transparent;
+    animation: night-light 2.2s linear infinite;
+  }
+  #night-trail li:first-child { animation: night-came 0.28s ease-out; }
+}
+@keyframes night-light { from { background-position: 125% 0; } to { background-position: -25% 0; } }
+@keyframes night-came { from { opacity: 0; transform: translateY(-6px); } }
+
+/* The services */
+#night-services { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+.night-service { display: grid; gap: 2px; min-height: 60px; padding: 10px 14px; align-content: center; text-align: left; border: 1px solid var(--edge); border-radius: var(--r-md); background: var(--fill); color: var(--text); font: inherit; cursor: pointer; }
+.night-service:hover { border-color: var(--edge-strong); background: var(--fill-strong); }
+.night-service[aria-pressed="true"] { border-color: var(--accent); }
+.night-service strong { font-weight: 600; }
+#night .night-service span { font-size: var(--fs-small); }
+#night .night-service .on { color: var(--success); }
+#night-key { display: grid; gap: 10px; }
+#night-key input { flex: 1; min-width: 0; min-height: 40px; }
+#night :is(#night-ai-said, #night-words):empty { display: none; }
+
+/* The findings */
+#night-finds { display: grid; gap: 14px; margin-top: 12px; }
+.night-find { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 18px 20px; border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--surface-1); }
+.night-find-head { display: flex; align-items: baseline; gap: 10px; }
+#night .night-find h4 { margin: 0; color: var(--text); font-size: var(--fs-title); font-weight: 600; }
+#night .night-kind { flex: none; padding: 1px 9px; border: 1px solid var(--edge-strong); border-radius: var(--r-full); font-size: var(--fs-caption); color: var(--soft); }
+#night .night-kind.bug { color: var(--danger); border-color: var(--danger-line); }
+#night .night-find .growth-choices { align-items: center; }
+.night-diff-box { overflow-x: auto; border: 1px solid var(--edge); border-radius: var(--r-md); background: var(--bg); }
+.night-diff { width: 100%; min-width: 560px; table-layout: fixed; border-collapse: collapse; font: var(--fs-small)/1.6 var(--mono); }
+.night-diff th { padding: 6px 12px; border-bottom: 1px solid var(--edge); text-align: left; color: var(--muted); font: 600 var(--fs-caption) var(--font); }
+#night .night-diff td { border: 0; vertical-align: top; }
+.night-diff col.number { width: 44px; }
+.night-diff td.number { padding: 0 8px 0 0; text-align: right; color: var(--faint); user-select: none; }
+.night-diff td.code { padding: 0 10px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--soft); }
+#night .night-diff :is(td:nth-child(3), th:nth-child(2)) { border-left: 1px solid var(--edge); }
+.night-diff .gone { background: color-mix(in srgb, var(--danger) 13%, transparent); }
+.night-diff .new { background: color-mix(in srgb, var(--success) 13%, transparent); }
+.night-diff .code:is(.gone, .new) { color: var(--text); }
+.night-diff .none { background: var(--fill); }
+
+/* The tables */
+#night :is(#night-areas, #night-nights) { width: 100%; border-collapse: collapse; }
+#night :is(#night-areas, #night-nights) :is(th, td) { padding: 9px 12px 9px 0; text-align: left; border: 0; border-top: 1px solid var(--edge); color: var(--soft); font-weight: 400; }
+#night :is(#night-areas, #night-nights) thead th { border-top: 0; padding-top: 0; color: var(--muted); font-size: var(--fs-small); }
+#night :is(#night-areas, #night-nights) tbody th { color: var(--text); font-weight: 600; }
+#night-areas td:nth-child(2) { width: 46%; }
+#night-areas progress { appearance: none; width: calc(100% - 64px); height: 6px; margin-right: 12px; vertical-align: middle; }
+#night-areas progress::-webkit-progress-bar { border-radius: var(--r-full); background: var(--fill-strong); }
+#night-areas progress::-webkit-progress-value { border-radius: var(--r-full); background: var(--accent); }
+#night table .open { color: var(--warning); }
+#night table .done { color: var(--success); }
+.night-change-row { border-top: 1px solid var(--edge); }
+.night-change-row > :not(summary) { margin-bottom: 10px; }
+#night .night-change-row summary { display: grid; grid-template-columns: 56px minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; align-items: baseline; min-height: 40px; padding: 9px 0; color: var(--muted); }
+.night-change-row strong { color: var(--text); font-weight: 600; }
+
+@media (max-width: 720px) {
+  #night .thing-card, .night-find { padding: 14px; }
+  .night-line { flex-wrap: wrap; }
+  #night-key input { flex-basis: 100%; }
+  #night .night-change-row summary { grid-template-columns: 56px minmax(0, 1fr); }
+  .night-change-row summary code { grid-column: 2; }
+  #night-nights :is(th, td):nth-child(4) { display: none; }
+}

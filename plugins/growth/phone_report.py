@@ -32,7 +32,8 @@ def report(watcher, now: float) -> dict:
         paused, until = store.execute("SELECT paused, paused_until FROM planner").fetchone()
         coverage = reviews.coverage_words(last)
         health = voice_health.diagnose(voice_health.recent(watcher.ctx.main_db, now))
-        words = plain(told["words"])
+        night = watcher.night.view_last(now - AWAY_SECS)
+        words = f"{plain(night)} {plain(told['words'])}".strip()
         if health["samples"]:
             tail = f", p95 {health['p95']} ms" if health["p95"] is not None else ""
             words += f" PC voice this week · median {health['median']} ms{tail} across {health['samples']} timed replies."

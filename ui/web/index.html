@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="updates.css">
   <link rel="stylesheet" href="glass.css">
   <link rel="stylesheet" href="growth.css">
+  <link rel="stylesheet" href="growth_night.css">
   <link rel="stylesheet" href="focus.css">
   <link rel="stylesheet" href="scenes.css">
   <link rel="stylesheet" href="ink.css">
@@ -241,6 +242,10 @@
     <section id="growth" class="things" aria-labelledby="growth-title">
       <div class="growth-head">
         <div><h2 id="growth-title">Growth</h2><p id="growth-status" role="status"></p></div>
+        <div id="growth-rooms" role="tablist" aria-label="Show">
+          <button type="button" role="tab" data-room="night" aria-selected="true">Night shift</button>
+          <button type="button" role="tab" data-room="details" aria-selected="false">Details</button>
+        </div>
         <div id="growth-run" class="growth-choices" hidden>
           <button id="growth-review-now" type="button" class="idea">Review now</button>
           <button id="growth-pause" type="button" class="idea" aria-pressed="false">Pause</button>
@@ -248,6 +253,59 @@
         <button id="growth-switch" type="button" role="switch" aria-checked="false" aria-label="Watch for problems" hidden></button>
       </div>
       <p id="growth-error" role="alert"></p>
+      <section id="night" aria-label="Night shift">
+        <div id="night-top" class="thing-card">
+          <div class="night-line">
+            <div><h3 id="night-title"></h3><p id="night-words"></p></div>
+            <button id="night-go" type="button" class="primary"></button>
+          </div>
+          <div id="night-live" hidden>
+            <p id="night-reading" role="status"></p>
+            <ol id="night-trail" aria-label="Read just now"></ol>
+          </div>
+          <div id="night-plan" hidden>
+            <label class="night-field">From <select id="night-start"></select></label>
+            <label class="night-field">to <select id="night-until"></select></label>
+            <label class="night-field">at most $<input id="night-dollars" type="number" min="0" max="100" step="0.1"> a night</label>
+            <span class="night-field">Work while I sleep <label class="switch"><input id="night-on" type="checkbox" role="switch" aria-label="Work while I sleep"><span class="track"></span></label></span>
+            <span class="night-field" id="night-fix-row">Write fixes on a branch of their own <label class="switch"><input id="night-fix" type="checkbox" role="switch" aria-label="Write fixes on a branch of their own"><span class="track"></span></label></span>
+          </div>
+        </div>
+        <div id="night-ai" class="thing-card">
+          <div class="growth-head"><h3 id="night-ai-title"></h3><button id="night-change" type="button" class="idea" aria-expanded="false">Change</button></div>
+          <div id="night-services" role="group" aria-label="AI services"></div>
+          <form id="night-key" hidden>
+            <p id="night-key-how"></p>
+            <div class="night-line">
+              <input id="night-key-field" type="password" autocomplete="off" spellcheck="false" aria-label="API key" placeholder="Paste the key here">
+              <button id="night-connect" class="primary">Connect</button>
+              <button id="night-get" type="button" class="idea">Get a key</button>
+            </div>
+          </form>
+          <label id="night-model-row" class="night-field" hidden>Model <select id="night-model"></select></label>
+          <p id="night-ai-said" role="status"></p>
+          <details><summary>What the AI gets to see</summary>
+            <p>Jarvis’s own program code, a few hundred lines at a time, and the kinds of errors it had. Never your conversations, your files, your voice or a key. A free service may learn from what it gets; Jarvis’s code is public anyway.</p>
+            <p>The PC has to be on. Say “Good night, Jarvis”: it then works first and puts the PC to sleep after.</p>
+          </details>
+        </div>
+        <div id="night-finds-card">
+          <div class="growth-head"><h3 id="night-finds-title"></h3><button id="night-copy-all" type="button" class="idea">Copy all for Claude</button></div>
+          <div id="night-finds"></div>
+        </div>
+        <div id="night-progress" class="thing-card">
+          <div class="growth-head"><h3>How much of Jarvis is read</h3><span id="night-progress-words"></span></div>
+          <table id="night-areas"><thead><tr><th scope="col">Part</th><th scope="col">Read</th><th scope="col">To fix</th><th scope="col">Fixed</th></tr></thead><tbody></tbody></table>
+        </div>
+        <div id="night-changed-card" class="thing-card">
+          <div class="growth-head"><h3>What has changed</h3></div>
+          <div id="night-changed"></div>
+        </div>
+        <div id="night-nights-card" class="thing-card">
+          <div class="growth-head"><h3>The last nights</h3></div>
+          <table id="night-nights"><thead><tr><th scope="col">Night</th><th scope="col">Read</th><th scope="col">Found</th><th scope="col">Cost</th><th scope="col">How it ended</th></tr></thead><tbody></tbody></table>
+        </div>
+      </section>
       <p id="growth-told"><span id="growth-said" role="status"></span> <button id="growth-undo" type="button" class="idea" hidden>Undo</button></p>
       <div id="growth-tabs" class="growth-choices" role="tablist" aria-label="Growth" hidden>
         <button type="button" class="idea" role="tab" data-growth-tab="overview" aria-selected="true">Overview</button>
@@ -1764,6 +1822,7 @@
   <script src="growth.js"></script>
   <script src="growth_center.js"></script>
   <script src="growth_candidates.js"></script>
+  <script src="growth_night.js"></script>
   <script src="everything.js"></script>
   <script src="appearance.js"></script>
   <script src="commands.js"></script>

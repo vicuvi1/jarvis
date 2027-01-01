@@ -3,6 +3,24 @@
 This page was written for step 1 and keeps its reasoning. What the room does today is in the "Growth" parts of
 `CLAUDE.md`; the first part below is the short version for its owner.
 
+## The night shift
+
+The first page of the room. An AI you choose reads Jarvis's own code while you sleep and looks for bugs and things
+to improve.
+
+- **Set it up:** tap a service (Claude, Gemini, OpenAI, Grok, Kimi, Qwen, NVIDIA Nemotron and others, or Ollama on
+  this PC), paste its key, Connect. Jarvis checks the key and picks a good model; both can be changed any time.
+- **When:** switch on **Work while I sleep** and choose the hours, or press **Start now**. The PC has to be on. "Good
+  night, Jarvis" lets it work first and puts the PC to sleep after. It rests while somebody uses the PC.
+- **How much:** at most the dollars or parts you set for one night. This is apart from the daily limit.
+- **What it finds:** each find shows the file, why, and the code before and after. A second request tries to prove
+  each one wrong first. **Copy for Claude** gives it to Claude Code, **Done** and **Not a problem** put it away.
+- **What it changes:** nothing in the running Jarvis. When Jarvis runs from its source folder, each fix is also a
+  commit on a branch of its own, `growth/night`, which is never merged or pushed.
+- **What the AI gets:** parts of Jarvis's code and the kinds of errors it had; never conversations, files or keys.
+
+Everything below stands behind **Details**.
+
 ## The room today
 
 - **Overview** leads with the open suggestions. “N checks need attention” appears only when a check broke or did

@@ -361,7 +361,7 @@ Chat stays available. In-flight requests, external agents and unpriced calls can
 exceed this estimate.
 
 **Other AI providers.** Pick the AI under the typing box; "Add another AI…" adds one: any service that speaks the
-OpenAI chat protocol (OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI, or Ollama on this
+OpenAI chat protocol (OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, Grok (xAI), Kimi, Qwen, NVIDIA Nemotron, or Ollama on this
 PC). Paste its key and the model's name, press Test, then choose it. It then gets everything you
 say and what the tools find. Second opinions and dictation clean-up stay on Claude. Settings →
 "Who does background jobs" can hand jobs to it too; such a job can't use the screen, mouse and

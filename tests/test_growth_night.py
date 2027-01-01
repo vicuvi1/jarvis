@@ -1,6 +1,7 @@
 """Growth's night shift (plugins/growth/night.py): it reads Jarvis's own code while the owner sleeps. A pretend
 AI, a real small git checkout, a pretend clock; nothing here reaches the network."""
 import asyncio
+import json
 import subprocess
 import threading
 import zipfile
@@ -8,12 +9,15 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+from playwright.sync_api import expect, sync_playwright
 
 from core import llm, problems, providers, usage
 from core.db import connect, open_shared
 from core.settings import Settings
-from plugins.growth import manifest, night, night_text, source_policy
+from plugins.growth import manifest, night, night_text, phone_report, source_policy
 from plugins.growth.watcher import Watcher
+from tests.desktop_page import chromium, open_page, press
+from ui.growth import growth
 
 NOW = datetime(2027, 1, 5, 2, 0).timestamp()
 BROKEN = '''"""Adds up."""
@@ -351,3 +355,102 @@ def test_the_page_never_waits_for_the_minute_timer(shift):
     finally:
         done.set()
         thread.join()
+
+
+def test_the_phone_hears_about_the_last_night_only(shift):
+    ready(shift)
+    work(shift)
+    assert "I read 4 parts of my own code" in phone_report.report(shift.watcher, NOW + 3600)["words"]
+    assert "I read" not in phone_report.report(shift.watcher, NOW + 3 * 86400)["words"]
+
+
+# The page (ui/web/growth_night.js), with the real night behind it
+
+
+def on_the_page(shift, go, width=1280, height=900, called=()):
+    """Opens the night shift in the real window; each click reaches the real NightShift, as ui/growth.py does it."""
+    app = SimpleNamespace(manager=SimpleNamespace(private=False), plugin=lambda name: SimpleNamespace(watcher=shift.watcher),
+                          connect_claude=lambda key: called.append(key) or {"error": None if key == "good-key" else "Claude rejected the key."})
+    with sync_playwright() as playwright:
+        browser = chromium(playwright)
+        page_, errors = open_page(browser, width=width, height=height, room="night")
+        page_.set_default_timeout(5000)
+        page_.expose_function("growthOnThePc", lambda action, value=None: json.loads(json.dumps(growth(app, action, value))))
+        page_.evaluate("sampleAnswers.copy_text = true; pywebview.api = new Proxy(pywebview.api, { get: (api, name) => name === 'growth' ? growthOnThePc : api[name] })")
+        press(page_, "#growth-button")
+        go(page_)
+        browser.close()
+    assert errors == []
+
+
+def test_the_page_sets_the_night_up_and_shows_each_find_before_and_after(shift, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    keys = []
+
+    def go(page):
+        expect(page.locator("#night-title")).to_have_text("Let Jarvis improve itself while you sleep")
+        assert page.locator("#night-go").is_hidden() and page.locator("#night-plan").is_hidden() and page.locator("#growth-tabs").is_hidden()
+        page.click(".night-service:has-text('Claude')")
+        page.fill("#night-key-field", "bad-key")
+        page.click("#night-connect")
+        expect(page.locator("#growth-error")).to_have_text("Claude rejected the key.")
+        assert page.input_value("#night-key-field") == ""
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "good-key")
+        page.fill("#night-key-field", "good-key")
+        page.press("#night-key-field", "Enter")
+        expect(page.locator("#night-ai-title")).to_have_text("Works with Claude")
+        assert keys == ["bad-key", "good-key"] and "good-key" not in page.content()
+        page.focus("#night-model")
+        expect(page.locator("#night-model option")).to_have_count(3)
+        page.select_option("#night-model", night.CLAUDE_MODELS[1])
+        page.wait_for_function("() => document.getElementById('night-title').textContent === 'Ready to work'")
+        page.select_option("#night-start", "2")
+        page.locator("#night-on").check(force=True)
+        expect(page.locator("#night-title")).to_have_text("Works tonight from 02:00 to 06:00")
+        assert shift.night.choice() | {"start": 2, "on_": 1, "model": night.CLAUDE_MODELS[1]} == shift.night.choice()
+        page.click("#night-go")
+        expect(page.locator("#night-title")).to_have_text("Working on itself")
+        asyncio.run_coroutine_threadsafe(shift.night.step(), loop).result(20)
+        asyncio.run_coroutine_threadsafe(shift.night.step(), loop).result(20)
+        expect(page.locator("#night-trail li")).to_have_count(2)
+        while asyncio.run_coroutine_threadsafe(shift.night.step(), loop).result(20):
+            pass
+        expect(page.locator("#night-finds-title")).to_have_text("1 thing to fix")
+        changed = page.locator(".night-diff tr:has(.new)")
+        expect(changed.locator(".code").nth(0)).to_have_text("return sum(numbers) / len(numbers)")
+        expect(changed.locator(".code").nth(1)).to_have_text("return sum(numbers) / len(numbers) if numbers else 0.0")
+        assert page.locator("#night-areas tbody tr").count() == 3 and page.locator("#night-nights tbody tr").count() == 1
+        page.click(".night-find button:has-text('Copy for Claude')")
+        expect(page.locator("#night-copied")).to_be_visible()
+        assert "core/sums.py" in page.evaluate("calls.find(([name]) => name === 'copy_text')[1]")
+        page.click(".night-find button:has-text('Done')")
+        expect(page.locator("#night-finds-title")).to_have_text("Nothing to fix right now")
+        page.click(".night-change-row summary")
+        expect(page.locator(".night-change-row .night-diff")).to_be_visible()
+
+    loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    try:
+        on_the_page(shift, go, called=keys)
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+
+
+@pytest.mark.parametrize(("width", "height"), [(1440, 900), (1024, 768), (800, 720)])
+def test_the_page_fits_and_details_are_one_click_away(shift, width, height):
+    ready(shift)
+    work(shift)
+
+    def go(page):
+        expect(page.locator(".night-find")).to_have_count(1)
+        assert page.evaluate("document.getElementById('growth').scrollWidth <= document.getElementById('growth').clientWidth")
+        page.click("#growth-rooms [data-room=details]")
+        expect(page.locator("#growth-review-now")).to_be_visible()
+        assert page.locator("#night").is_hidden()
+        press(page, "#home-button")
+        press(page, "#growth-button")
+        expect(page.locator("#growth-review-now")).to_be_visible()
+        page.click("#growth-rooms [data-room=night]")
+        expect(page.locator(".night-find")).to_be_visible()
+
+    on_the_page(shift, go, width, height)
