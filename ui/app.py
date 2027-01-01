@@ -1250,6 +1250,7 @@ class JarvisApp:
             from voice.engine import VoiceEngine
 
             self.engine = VoiceEngine(self.send, self.manager, self.mcp)
+            self.engine.last_talk = lambda: self.conversations.before_note(self.conversations.current)
         self.engine.start(self.settings.all(), self.api_key)
         self.hotkey.start()
         self.set_dictate_hotkey()
@@ -1509,11 +1510,12 @@ class JarvisApp:
             record_latency(self.db, self.settings.get("stt"), event)
 
     def recall_after_restart(self):
-        """A restarted voice engine has an empty context: give Claude the open conversation."""
+        """A restarted voice engine has an empty context: give Claude the open conversation, or the last one
+        as background."""
         current = self.conversations.current
-        if (current and self.engine and not self.manager.private
-                and time.time() - self.conversations.last <= IDLE_RESET_SECS):
-            self.engine.recall(self.conversations.recall_note(current))
+        if self.engine and not self.manager.private:
+            goes_on = current and time.time() - self.conversations.last <= IDLE_RESET_SECS
+            self.engine.recall(self.conversations.recall_note(current) if goes_on else self.conversations.before_note())
         self.claude_knows = current
 
     def current_project_name(self) -> str:

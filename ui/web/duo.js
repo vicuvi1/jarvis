@@ -155,7 +155,7 @@ $("channel-name").addEventListener("blur", (event) => {
   event.target.hidden = true;
 });
 $("make-button").addEventListener("click", () => {
-  if (atThings()) goHome();
+  if (atThings()) leavePage();
   showMakes($("makes").hidden);
   if (!$("makes").hidden) $("makes").firstElementChild.focus({ preventScroll: true });
 });

@@ -8,6 +8,7 @@ The router answers plugin intents itself (no Haiku); see brain/pipeline.py. A re
 with the dictation key stops at the DictationSwitch and is typed instead (voice/dictation.py).
 """
 import asyncio
+import contextlib
 import ctypes
 import os
 import re
@@ -140,6 +141,7 @@ from voice.written import WrittenPart
 EARLY_LOOK_SECS = 0.1
 EARLY_PAUSE_MS = 350  # longer than the pause that can end a turn, so the last words are not heard twice
 NO_TRANSCRIPT_TIMEOUT_SECS = 10
+ANSWER_KEPT_SECS = 0.5  # the most a question waits for the answer it interrupts to be remembered
 JOIN_CALL_SECS = 20  # how long Jarvis, who rang, waits for the call's line before it says why
 KEPT_CONTEXTS = 64
 MIC_SILENT_RESTART_SECS = 8
@@ -352,6 +354,11 @@ class VoiceEngine:
         self.last_sent = ("", "")
         self.last_sent_at = 0.0
         self.cut_at: float | None = None
+        self.last_talk = None  # gives the end of the conversation before (ui/app.py)
+        self.left_unsaid = ""  # the part of Claude's answer that was shown and not said
+        self.was_cut = False  # because the user talked on
+        self.answer_kept = asyncio.Event()  # no answer is on its way into Claude's memory
+        self.answer_kept.set()
         self.rest = ""
         self.go_on_writing = False
         # The phrase the online voice cut short, kept in memory only until it is replayed,
@@ -854,8 +861,19 @@ class VoiceEngine:
             self.provider, self._on_handled, lambda: self.conversation, both=both,
         )
         brain.router.confirm.unfinished.on_over = self._action_over
+        self.answer_kept.set()
+
+        @brain.assistant_aggregator.event_handler("on_assistant_turn_started")
+        async def answer_begins(aggregator):
+            self.answer_kept.clear()
+
+        @brain.assistant_aggregator.event_handler("on_assistant_turn_stopped")
+        async def answer_over(aggregator, message):
+            self.answer_kept.set()
+
         brain.router.change_privacy = self.set_private
         brain.router.take_rest = self.take_rest
+        brain.router.last_talk = self.last_talk
         brain.router.interrupt_on_stop = True
         brain.router.change_language = self.set_language
         self.dictation = DictationSwitch(self._on_dictated)
@@ -1324,7 +1342,9 @@ class VoiceEngine:
         self._cancel_transcript_timeout()
         self._drop_held()
         self.last_sent, self.last_sent_at = (how, text), now
-        self.turn = self._new_turn(released=time.perf_counter(), typed=True)
+        self._note_unsaid()
+        self.turn = self._new_turn(released=time.perf_counter(), typed=True,
+                                   read=how == "phone" and not request.get("call"))
         if request.get("call"):
             self.turn.update(call=request["call"], request_id=request["request_id"])
         self._new_reply()
@@ -1349,8 +1369,12 @@ class VoiceEngine:
         await self._push_turn(frame)
 
     async def _push_turn(self, frame: TranscriptionFrame):
-        """Words that don't come out of speech recognition right now, as a turn of their own."""
+        """Words that don't come out of speech recognition right now, as a turn of their own. What was
+        said of the answer they interrupt goes into Claude's memory first: after the question, Claude
+        wouldn't know what "that" is."""
         await self.transcript_tap.broadcast_interruption()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self.answer_kept.wait(), ANSWER_KEPT_SECS)
         await self.transcript_tap.push_frame(ProposedUserStartedSpeakingFrame())
         await self.transcript_tap.push_frame(frame)
         await self.transcript_tap.push_frame(ProposedUserStoppedSpeakingFrame())
@@ -1422,6 +1446,7 @@ class VoiceEngine:
             self._remote_waits()
             # An instant answer comes right after the words: too late to connect only then.
             self._prepare_voice()
+        self._note_unsaid()
         self.interrupted_speech = self.speaking and not dictate
         if self.speaking:
             self._clear_echo()
@@ -1448,8 +1473,18 @@ class VoiceEngine:
         spawn(self._hear_early(), "early words")
         self._show_live_words(False)
 
+    def _note_unsaid(self):
+        """Claude's memory keeps of its answer what was said. The window shows more when the user cut it off, or
+        when no voice could say it."""
+        self.was_cut = self.status in ("thinking", "speaking") and not self.turn.get("read")
+        if (self.was_cut or not self.words_spoken) and self.played_by in ("model", "recovery") and not self.private:
+            self.left_unsaid = self._unspoken()
+
     def _new_reply(self):
         """The user really said something: whatever was cut off no longer matters."""
+        if self.left_unsaid and self.brain:
+            self.brain.router.left_unsaid, self.brain.router.was_cut = self.left_unsaid, self.was_cut
+            self.left_unsaid = ""
         self.reply_text, self.words_spoken = "", 0
         self.sources = []
         self.cut_off, self.ask_again, self.write_again, self.false_cuts = "", False, False, 0
@@ -1596,6 +1631,7 @@ class VoiceEngine:
         tool_cut_off, go_on_writing = self.tool_cut_off, said and self.go_on_writing
         self.cut_off, self.ask_again, self.write_again, self.go_on_writing = "", False, False, False
         acting, self.acting, self.tool_cut_off = self.acting, [], False
+        self.left_unsaid = ""
         for action in acting:
             action.together = acting
         if any(not action.running.done() for action in acting):
@@ -1774,6 +1810,7 @@ class VoiceEngine:
         every question that needed Claude), a rejected key, no credit, or anything else."""
         from_claude = self.brain is not None and frame.processor is self.brain.llm
         message, spoken, offline = describe_error(frame, self.provider, from_claude)
+        from_voice = self.tts is not None and frame.processor is self.tts
         if self.private:
             logger.error("Private chat pipeline error (details omitted)")
         else:
@@ -1788,6 +1825,8 @@ class VoiceEngine:
         if offline:
             error["reason"] = "offline"
         self.on_event(error)
+        if from_voice and self.status == "thinking" and not (self.claude_busy or self.speaking):
+            self._after_speaking()  # nothing will be heard, and the answer is there
         if not from_claude:
             return
         self.writing = False
@@ -2519,14 +2558,16 @@ class VoiceEngine:
                     end["why"] = self.brain.router.why()
                     self.turns.set(dollars=self.brain.router.spent)
             self.on_event(end)
-            if self.writing:
-                self.writing = False
-                if not self.speaking and not self._unspoken():
-                    self._after_speaking()
+            self.writing = False
+            left_to_say = re.search(r"\w", self._unspoken())  # a lone emoji makes no sound
+            quiet_already = self.status == "idle" and not self.reply_given
+            if ours and not (self.claude_busy or self.speaking or left_to_say or quiet_already):
+                self._after_speaking()
 
     def _on_written(self, text: str):
-        """A piece of the part that is only shown. The window has it already (_on_llm)."""
-        self.writing = True
+        """A piece of the part that is only shown. The window has it already (_on_llm). The last
+        piece can come after the end of the answer: then nothing is being written any more."""
+        self.writing = self.claude_busy
         self.brain.router.written += text
 
     def _on_silent(self):

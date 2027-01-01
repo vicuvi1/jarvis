@@ -31,7 +31,7 @@ function arrangeMenu(on) {
   } else {
     for (const [mark, piece] of menuMarks.reverse()) mark.replaceWith(piece);
     menuMarks = [];
-    if (document.body.classList.contains("at-history")) goHome();
+    if (document.body.classList.contains("at-history")) leavePage();
   }
   countMore();
 }

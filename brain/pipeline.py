@@ -112,6 +112,7 @@ IDLE_RESET_SECS = 30 * 60
 
 
 OPEN_MICROPHONE_NOTE = "[Open microphone]"
+NOT_HEARD_NOTE = "[The user cut off your last answer: they read it in the window, but didn't hear it from “{words}…” on.]"
 RECALL_SECS = 0.25  # how long an answer waits for background from the user's own notes
 
 
@@ -136,8 +137,11 @@ class RouterProcessor(FrameProcessor):
     - otherwise the transcript goes on to Claude, with the current date and time added
 
     recalled: an old conversation the user opened; Claude gets it before the next transcript.
+    last_talk: gives the end of the conversation before, for when Claude starts with an empty one.
     written: what Claude only showed in the window. The voice never had it, so Claude gets it
     back the same way, also when it was interrupted.
+    left_unsaid: the end of an answer that was shown and not said. The user can read it in the window, so
+    Claude gets it back too. was_cut: because they talked on, which Claude is told.
 
     Before Claude answers, the system prompt is refreshed when plugin data (memories) changed.
     """
@@ -177,7 +181,10 @@ class RouterProcessor(FrameProcessor):
         self.turn_context = ""
         self.last_turn = time.monotonic()
         self.recalled = ""
+        self.last_talk: Callable[[], str] | None = None
         self.written = ""
+        self.left_unsaid = self.not_heard = ""
+        self.was_cut = False
         self.reset_requested = False
         self.private = False
         self.change_privacy = None
@@ -227,6 +234,8 @@ class RouterProcessor(FrameProcessor):
             await self.put_results({action.call_id: STILL_RUNNING for action in self.confirm.unfinished.left
                                     if action.call_id})
             frame.text = with_time_note(self.request or frame.text.strip())
+            if self.not_heard and self.was_cut:
+                frame.text += "\n" + NOT_HEARD_NOTE.format(words=" ".join(self.not_heard.split()[:8]))
             if unsure := frame.metadata.get("unsure"):
                 frame.text += f"\n[Low-confidence words: {', '.join(unsure[:6])}]"
             if self.open_microphone() or frame.metadata.get("overheard"):
@@ -266,9 +275,10 @@ class RouterProcessor(FrameProcessor):
         self.confirm.request_id = self.incoming_request_id or new_id()
         self.incoming_request_id = ""
         await self.start_fresh_after_a_break()
-        if self.written:
+        self.not_heard, self.left_unsaid = self.left_unsaid, ""
+        if shown := self.not_heard + (f"\n---\n{self.written}" if self.written else ""):
             await self.push_frame(LLMMessagesAppendFrame(run_llm=False, messages=[
-                {"role": "assistant", "content": f"---\n{self.written}"}]))
+                {"role": "assistant", "content": shown.strip()}]))
             self.written = ""
         if self.recalled:
             self.conversation.reset()
@@ -309,7 +319,8 @@ class RouterProcessor(FrameProcessor):
             return True
         if wants_the_rest(text) and (rest := self.take_rest()):
             self.on_handled("instant", "resume")
-            await self.say(text, rest)
+            self.on_say(rest)  # Claude's memory has it already
+            await self.push_frame(TTSSpeakFrame(rest, append_to_context=False))
             return True
         if (local or typed) and not waiting and await self.romanian(text):
             return True
@@ -520,7 +531,9 @@ class RouterProcessor(FrameProcessor):
             self.forget_model_choice()
             self.confirm.drop_conversation()
             await self.push_frame(LLMMessagesUpdateFrame(messages=[], run_llm=False))
-            self.written = ""
+            self.written = self.left_unsaid = ""
+            if not self.recalled and self.last_talk and not self.private:
+                self.recalled = self.last_talk()
         self.last_turn = now
 
     async def answer_waiting(self, text: str, waiting: list[PendingAction], local: bool) -> bool:

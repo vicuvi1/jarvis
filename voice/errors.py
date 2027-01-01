@@ -13,6 +13,7 @@ OTHER_KEY_REJECTED = ("{name} rejected its API key. Remove it and add it again i
 OTHER_NO_CREDIT = "Your {name} account is out of credit."
 OTHER_UNREACHABLE = "{name} isn't answering properly. Details are on screen."
 CLAUDE_UNREACHABLE = "I can't reach Claude right now. Please try again in a moment."
+VOICE_SILENT = "The voice couldn't say that. The answer is here to read."
 OFFLINE = "I'm offline. Timers, volume, routines and other instant commands still work."
 
 
@@ -34,7 +35,8 @@ def describe_error(frame, provider, from_llm):
     offline = (frame.category is ErrorCategory.CONNECTIVITY
                or isinstance(frame.exception, anthropic.APIConnectionError))
     if not from_llm:
-        return plain_error(frame.error), "", offline
+        silent = "completed with no audio" in str(frame.error)  # Pipecat's words for it
+        return VOICE_SILENT if silent else plain_error(frame.error), "", offline
     auth = frame.category in (ErrorCategory.AUTHENTICATION, ErrorCategory.AUTHORIZATION)
     if provider:
         name = provider["name"]

@@ -692,8 +692,13 @@ function stepBack(from) {
     return $($("tasks-button").checkVisibility() ? "tasks-button" : "ask-input").focus();
   }
   if (!atThings() || !$("protocol-editor").hidden) return;
-  showHome(!$("chat").querySelector(".message"));
+  leavePage();
   $("ask-input").focus();
+}
+
+/* Away from My things, History...: back to the conversation, which goes on. Only goHome ends it. */
+function leavePage() {
+  showHome(!$("chat").querySelector(".message"));
 }
 
 const atHome = () => document.body.classList.contains("at-home");
