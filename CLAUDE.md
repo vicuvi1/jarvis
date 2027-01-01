@@ -1271,3 +1271,61 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
   imported or restored one would turn the count back). `take` counts before anything is sent, also a phrase that is cut, the preview and the phone;
   when the count can't be read or saved nothing is sent. It stops `SPARE_CREDITS` early and begins again the day after the renewal. When Cartesia itself says
   "quota_exceeded" one phrase a day asks again. A new way to call Cartesia for sound must go through `take`
+
+## Calls both ways (0.24.0, tests/test_ring.py, tests/test_socket_call.py, tests/test_android_app.py)
+- The live line has two ways with the same call behind them: WebRTC, and when no direct line gets through the page's own connection (`/api/call/live`,
+  `SocketLine`/`SocketSound` in `voice/live_call.py`, `openSocketLine` in `live.js`, its sound in `line-sound.js`). A rule for one of them belongs to both
+- Jarvis calls the phone (`plugins/companion/ring.py` `Ringer`): "call me", "call me in ten minutes", "find my phone", tool `companion__call_me`. Every way
+  rings at once: the open page (`ring.js`), Web Push, the Android app, and Telegram and ntfy (bus topic `"phone_rings"`). Only the user's own paired phones, so
+  no yes. Who answers is in an ordinary call in which Jarvis speaks first. A ring's id is a secret: with it a notification can decline, nothing else
+- A locked phone never shows why Jarvis calls: the reason goes only to the open page and the user's own Telegram chat (never ntfy), or is said in the call
+- "Check the calls" (`call_check.py`): each line was really tried just now. `unblock` takes away the firewall's incoming rules for our own program and
+  lets in Tailscale's addresses only, after Windows asked the user. Never widen that rule
+- The Android app rings while it is closed (`Inbox`, `RingService`, `RingActivity`): it asks the PC itself, without Google. What it keeps for that is sealed with a
+  key of Android's own store (`Sealed`). When `android/` changed: `scripts/phone_app.py --push` before the tag
+- `.github/workflows/android.yml` builds the app and runs it on an emulator with the S23 Ultra's screen: pairing, ringing (open, closed, locked), declining,
+  calling Jarvis, the chat in both themes. Every change of the phone page is looked at in 384x824, light and dark
+
+## The voice room (0.24.0, tests/test_voice_room.py, documentation/voices.md)
+- Settings > Voice room (`ui/web/voice_room.js`, `voice/room.py`, setting `voice_room`): `KNOBS` is the one list of knobs and how far they turn; `clean` drops
+  everything else from a saved, sent or imported value. A knob in `LIVE_VOICE` changes the running voice (`change_voice`), no model is loaded again
+- Play makes a take (`voice/takes.py`): one voice alone, as the page shows it, ears closed, the last five in memory only
+- Voices with the user's own key: `voice/services.py` `SERVICES` (ElevenLabs, Speechify, Azure, Polly) beside Cartesia and OpenAI. Each is an
+  `OnlineVoice`; a new one needs its key in `core/settings.py` `VOICE_KEYS`, a place in `voice/speech_plan.py`, its knobs, and a free amount in `voice/letters.py` `FREE`. Every
+  letter is taken from there before it is sent; those that could send a bill (`CAN_BILL`) stop 5 % early
+- They were written from the services' own packages and documents and tested against stand-ins, never with a real key: look there first when one fails.
+  `scripts/check_voices.py online` tries the saved keys
+- Supertonic (`voice/supertonic.py`) is the natural voice on this PC that also speaks Romanian (386 MB, downloaded at its first use)
+- The same keys on all the user's PCs (`ui/key_sync.py`, tests/test_key_sync.py): one file per PC in the shared folder, locked with a password the user types
+  once on each PC. Never a key in plain text, never the password in the folder. The newest change of a key counts; `STAYS` never leave their PC
+
+## Growth's night shift (0.24.0, tests/test_growth_night.py, documentation/09-growth.md)
+- `plugins/growth/night.py`: one step is one part of one file, and the model gets that part and nothing else. What it answers is only text: the lines it wants to
+  change must be there exactly once and the file must still parse; a second request tries to prove it wrong. In a checkout each fix is a commit on the
+  branch `growth/night`, made without touching the owner's files. Nothing is run, merged or pushed
+- It works at its hours or from "Good night", only while nobody uses the PC, within its own limits of parts and cents. An installed Jarvis reads `SOURCE.zip`
+  (`jarvis.spec`). `KINDS` in `growth_night.js` must equal `night_text.KINDS`
+- The Growth room opens with it (`data-room="night"`); everything else of the room is behind "Details"
+
+## Remembering and finishing (0.24.0, tests/test_remembers.py, tests/test_jobs_get_done.py, tests/test_protocols_by_voice.py)
+- An empty conversation gets the end of the last one as background for 12 hours (`before_note` in `core/conversations.py`), after a pause, Home or a restart.
+  The offline model gets no history
+- What an answer showed but never said goes back to Claude with the next question (`left_unsaid`); a typed question waits up to 0.5 s until the
+  answer it interrupts is remembered (`answer_kept`)
+- Every answer must end in "idle", also one without a sound (a table, an emoji, a voice that failed): `_after_speaking`
+- Background jobs read Claude as a stream (`core/llm.py`): without it an answer of over a minute hit the connection's time limit. No internet, a busy service,
+  private chat and the daily limit make a job wait (`BACK_AGAIN_SECS`, `held_back`), never fail. Before it ends with something open the worker gets one
+  reminder (`still_open`)
+- A protocol is changed by saying so: Claude sees its steps without the user's own clicks, typed texts and keys (`for_claude`), which our code puts back
+  (`put_back`). "Undo that" gives the version before. One that only reads and speaks needs no yes at the PC
+
+## Watching Jarvis work (0.24.0, tests/test_live_writing.py)
+- `ui/web/steps.js` words the steps for the window and the phone; `working.js` / `working.css` draw the page Claude is writing and the finished file.
+  `core/writing.py` reads the page from the stream: only for the window, never spoken, logged or kept, and never what is typed into other apps (`NEVER_SHOWN`)
+- Things move only while Jarvis works, and only transform and opacity
+
+## Sooner (0.24.0, tests/test_head_start.py, tests/test_claude_line.py)
+- Recognition begins 100 ms into the pause that may end a turn (`head_start` in `voice/live_words.py`); its words count only when no new sound came after
+  them, else the whole recording is heard as before
+- The connection to Claude opens when the user starts to talk (`CountingLLM.prepare`, a free request without anything of the user's) and is kept for five
+  minutes: the library alone closes it after five quiet seconds

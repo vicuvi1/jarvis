@@ -8,6 +8,8 @@ screens; the app adds what a page can't do:
   has "Stop listening".
 - It keeps clear of the phone's bars and the keyboard, opens the camera, the photo picker and files, and
   saves files from the PC in Downloads.
+- **It rings when Jarvis calls**, also while it is closed and the phone is locked (`Inbox`, `RingService`,
+  `RingActivity`): it asks your PC itself, so no Google service is needed.
 - At the first start it scans the code of the PC's panel "Your phone".
 
 The page and the app talk through one door: `window.jarvisApp` (`Bridge.kt`, and
@@ -21,6 +23,8 @@ The page and the app talk through one door: `window.jarvisApp` (`Bridge.kt`, and
 | `SetupActivity`, `ScanActivity` | The first start: scan the code or type the address |
 | `LineService` | Keeps the line while the app is in the background; reconnects; pauses for phone calls |
 | `Line` | One WebRTC line to the PC (same steps as the page's `live.js`) |
+| `Inbox`, `RingService`, `RingActivity` | A waiting request at the PC, the ringing, and the screen with Answer and Decline |
+| `Sealed` | What the app keeps to hear the PC while it is closed, locked with a key of Android's own store |
 | `AppUpdate` | "New update ready": gets the newer app from the PC and gives it to Android |
 | `Bridge` | The door to the page, only for the PC's address |
 | `logic/` | Rules without Android in them, with tests: the address check, messages, states, waiting times |
@@ -77,6 +81,13 @@ The debug build has another name (`app.jarvis.phone.debug`), also runs in the em
 lets a test server be plain http at `127.0.0.1` (the PC's port, lent with
 `adb reverse tcp:PORT tcp:PORT`). The release build knows only https to a `.ts.net` name.
 
+### On GitHub
+
+`.github/workflows/android.yml` builds the app with each change of this folder, runs its tests, and tries it on an
+emulator with the S23 Ultra's screen: pairing, a call from Jarvis with the app open, closed and the phone locked,
+Answer, Decline, a call to Jarvis, and the chat light and dark (`tests/test_android_app.py`). Its pictures are kept with
+the run. It is never signed with your key, so the app on your phone still comes from your PC.
+
 ### For a release
 
 `python scripts/phone_app.py` does the release build above and puts it in `phone/` as
@@ -107,7 +118,9 @@ after a while).
 - "Stop listening" (in the app or in the notification) is the end until you start it again.
 - Jarvis's voice plays like music does: on the loudspeaker, or in headphones when some are connected,
   at the media volume.
-- No notifications for timers and answers while the app is closed yet: a web page's push service does
-  not exist inside an app.
+- When Jarvis calls and nothing rings: open the app once (Android lets nothing start before that), allow notifications and
+  "no battery limits", and press "Check the calls" under Your phone at the PC.
+- Timers and answers don't come as notifications while the app is closed yet: a web page's push service does
+  not exist inside an app. A call does.
 - Fonts: Source Serif 4 and Urbanist (SIL Open Font License), converted from the page's own files
   (`web/fonts`, `ui/web/fonts`) to `.ttf`, because Android can't read `.woff2`.

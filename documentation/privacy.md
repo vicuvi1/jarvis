@@ -11,6 +11,7 @@ Tests never reach the internet (`tests/conftest.py` `no_internet`).
 |---|---|---|---|
 | Anthropic (Claude) | What you say or type, the conversation, tool results, remembered facts, screenshots you ask about, and one after each step in live and guide mode, with password managers painted black (not their pop-up inside a browser), and in live mode also the window you work in yourself (in live mode also the first part of a sentence, while you are still talking) | Every question Claude answers; titles, journal, memory tidy, background jobs, dictation clean-up (if on), calls | `voice/speech.py` `make_llm`, `core/llm.py` `complete` |
 | Another AI service (if you picked one) | The same as Claude, for voice answers and jobs | Setting `brain` / `jobs_brain` | `core/providers.py`, `voice/speech.py` `OtherLLM` |
+| The AI you chose for Growth's night shift | Jarvis's own source code, one part of one file at a time. Never a conversation, a file of yours or a key | Only after you chose it and switched the night shift on (Growth) | `plugins/growth/night.py` |
 | Microsoft (edge-tts) | The text Jarvis speaks | While it is in the order of the voices (Settings > Voice room, `voice_order`; it is by default); never with only "The voice on this PC" (also not for the second language or the phone's voice; `voice/speech_plan.py`) | `voice/edge.py` |
 | Cartesia | The text Jarvis speaks, also in private chat | Only after you paste a key, while it is in the order of the voices; with "Free only" until the free credits are used up | `voice/cartesia.py` |
 | ElevenLabs, Speechify, Microsoft Azure, Amazon Polly, OpenAI (voices) | The text Jarvis speaks, also in private chat, and the sentence you play in the voice room | Only after you paste that service's key, while it is in the order of the voices, or when you press Play for it | `voice/services.py`, `voice/speech.py` `OpenAIVoice` |
@@ -31,6 +32,8 @@ Tests never reach the internet (`tests/conftest.py` `no_internet`).
 
 Never sent anywhere: passwords and keys (Windows keyring, `core/secrets.py`), the action
 journal, the talk log, backups.
+One exception is yours to make: "The same keys on all my PCs" puts your API keys, locked with your password, into the folder you
+share between your PCs (data-map.md).
 
 ## Kept on this PC
 

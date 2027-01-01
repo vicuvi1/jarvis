@@ -23,6 +23,10 @@ user says they may go: don't build anything new for them.
 - A section is never just empty (0.19.0): it says "One moment…" while it waits, "… didn't load." with "Try again" when it
   failed, and one plain sentence with what to do when there is nothing yet. What was there before stays while it loads again.
 - Everything works with the keyboard: each button has a name, Escape leads back one step, and the focus is never lost.
+- What Jarvis does is shown as it happens (0.24.0, `steps.js`, `working.css`): one line per step with an icon, in plain words
+  ("Searching the web", then "Searched the web"); the pages it found as chips; the page Claude is writing with its newest lines; and
+  a card for the finished file. Once the answer is there the steps fold into one line. Only what is being done moves.
+- Before and after stand next to each other, as in a code review: old lines on a red ground, new ones on a green one.
 - Settings open with Basics: at most ten rows, the ones most people change. Everything else has its own section.
 
 ## Focus
@@ -135,6 +139,8 @@ a line in `SECTIONS` there.
   "Jarvis" uses the same screen, almost black in both themes, with less light and bigger words. Hairlines, not cards: only what waits
   for a yes has a border. `app.css` has the phone's own values under the window's token names (it doesn't load
   `tokens.css`, so the window can change without the phone), text in rem (Settings: three sizes), and Source Serif 4 (SIL
-  Open Font License, `web/fonts/OFL.txt`) next to Urbanist. Every button is at least 44 px; `tests/test_phone_page.py`
+  Open Font License, `web/fonts/OFL.txt`) next to Urbanist. What Jarvis does stands above its answer, step by step, and
+  folds into one line when it is done; a finger held on something you said copies it or asks it again with a change. One
+  button is filled at a time: when a yes waits, "Talk" gives its place up to it. Every button is at least 44 px; `tests/test_phone_page.py`
   checks that, the contrast of the phone's colours in both themes, and that `sw.js` and the server know every file.
 - The offline inbox page (`brief.html`) keeps its own look for now.

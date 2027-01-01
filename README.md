@@ -108,9 +108,10 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
   round button talks while you hold it, sends what you typed, and stops Jarvis while it is busy.
 - **Drop a file** on the window, or click +: a PDF, Word or text file, or a picture. Then ask about
   it. Jarvis can read it until you take it away or start a new conversation.
-- **More → Growth** (Ctrl+G, or “Open Growth”) groups recurring problems and compares
-  the last seven days with the previous week. Add your own idea, hide a suggestion or
-  turn off the local watcher. It pauses in private chat. [How Growth works](documentation/09-growth.md).
+- **Growth** (Ctrl+G, or “Open Growth”) works while you sleep. Choose an AI (Claude, Gemini, Grok, Kimi, Qwen, NVIDIA, one on
+  your own PC...), the hours and the most it may spend, and switch on the night shift. Jarvis then reads its own code part by
+  part and shows each find with the lines before and after; you decide what to do with it. Nothing of yours is read, and nothing
+  is changed by itself. "Details" has the recurring problems and your own ideas. [How Growth works](documentation/09-growth.md).
 - **My things** has your notes, to-dos, timers, routines, projects and pinned answers on one page, to
   add, change and delete.
 - **Pin** under an answer keeps it on the start page.
@@ -132,6 +133,10 @@ powershell -ExecutionPolicy Bypass -File .\install_shortcuts.ps1 -Exe
 - **Work on a file together.** Open a task and click its Word or text file. Click a line to change it, or press
   "Tell Jarvis about it". What Jarvis wants to change stands there as old and new words, and the file changes only
   when you press **Keep**; **Undo** takes it back. Tables and other files are only shown.
+- **See what it does.** Each step stands there in plain words with the pages it read. A document, an email or a long answer
+  grows in the window while Claude writes it, and the finished file is a card you open with a click.
+- **It remembers.** After a pause, a restart or a visit to Home, Jarvis still knows what you talked about in the last
+  12 hours: "where were we?" and "make that table shorter" work. Private chat is never part of it.
 - While you talk, the light through the hologram follows your voice, so you can see it hears you.
 - ⚙ Settings open with **Basics**: how you talk to Jarvis, the microphone (one choice, remembered by its name), language,
   voice, theme and look. The other sections: start with Windows, listening mode, microphone, language, speech recognition
@@ -569,6 +574,13 @@ enter the code in the app on your Home Screen (the page says so): it is separate
 - **Control:** music, volume, mute, lock, sleep, see the PC's screen, send text or a link to the PC,
   modes, your protocols, and lights, plugs and TVs through Home Assistant
 - **Tasks and Files:** see and cancel background jobs, open what Jarvis made, send a file to the PC
+
+**Calls both ways.** Tap "Talk" beside the writing box to call Jarvis: you both talk at the same time, as in a real call. Say "call
+me", "call me in ten minutes" or "find my phone" and Jarvis calls you: the Android app rings like any call, also while it is closed
+and the phone is locked, and the other ways you set up (notifications, Telegram, ntfy) ring too. On a locked phone
+the app never shows why it calls; only Telegram writes the reason in your own chat. **When a call doesn't get through**, press "Check the calls" under Your phone at the PC: it tries the address, the
+phone and Windows' firewall, and says which one is in the way. "Let my devices in" opens the firewall for your own Tailscale
+devices only. The PC must be on and awake.
 
 Turn on notifications in its options (top right): timers, finished tasks and questions then reach
 the phone while the app is closed and you are away from the PC. On an iPhone this works only from the

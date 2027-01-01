@@ -5,6 +5,24 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.24.0", "date": "2027-01-01", "items": [
+        "Jarvis can call your phone. Say \"Call me\", \"Call me in ten minutes\" or \"Find my phone\". The Android app rings like "
+        "a real call, also when it is closed and the phone is locked.",
+        "Calling Jarvis from the phone works in more networks: when no direct line gets through, the call takes a second way. "
+        "\"Check the calls\" (Your phone) tries every part and says what is in the way.",
+        "The voice room (Settings): try voices, set their speed, pauses and mood, compare your last five takes and keep the best. "
+        "ElevenLabs, Speechify, Azure, Amazon Polly, Cartesia and OpenAI speak with your own key. Supertonic speaks "
+        "English and Romanian on this PC for free.",
+        "The Growth room has a night shift. Choose an AI and a time: Jarvis reads its own code while you sleep and shows each "
+        "find with the lines before and after. Claude, Gemini, Grok, Kimi, Qwen, NVIDIA and others can do it.",
+        "You see Jarvis work: each step in plain words, the pages it read, and a document while it is being written. On the phone too.",
+        "Jarvis no longer forgets what you talked about after a table, a cut answer, a restart or a break of up to 12 hours.",
+        "Background jobs get done: they wait for the internet and the daily limit instead of failing, and long documents are no "
+        "longer cut off.",
+        "Protocols can be changed by saying so (\"also open Spotify in my morning protocol\"), and \"undo that\" puts it back.",
+        "Your API keys can be the same on all your PCs, locked with one password (Settings > Backup).",
+        "Answers start sooner: your words are ready when you stop talking, and Claude's connection is open by then.",
+    ]},
     {"version": "0.23.0", "date": "2027-01-01", "items": [
         "A command you sent on Telegram while the PC was off isn't run hours later. Jarvis tells you, and you can send it "
         "again. Questions are still answered.",
