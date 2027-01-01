@@ -4,6 +4,7 @@ pairing, Jarvis calling the locked phone, answering there, the live line, notes,
 Only where adb and the built app are (.github/workflows/android.yml): ANDROID_APK=<the apk> and
 ANDROID_PICTURES=<folder>. Everywhere else it is skipped."""
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -137,8 +138,10 @@ class Android:
             await asyncio.sleep(0.5)
         await self.picture("missing")
         notes = await self.shell(f"dumpsys notification --noredact | grep -A12 'pkg={APP}' | head -60")
-        log = await self.shell("logcat -d -t 400 | grep -iE 'jarvis|AndroidRuntime' | tail -40")
-        raise AssertionError(f"{name} isn't in front: {await self.in_front()}\n{notes}\n{log}")
+        raise AssertionError(f"{name} isn't in front: {await self.in_front()}\n{notes}\n{await self.log()}")
+
+    async def log(self) -> str:
+        return await self.shell("logcat -d -t 400 | grep -iE 'jarvis|AndroidRuntime' | tail -40")
 
 
 STICKS_OUT = """[...document.querySelectorAll("body *")].filter((one) => one.checkVisibility() &&
@@ -200,6 +203,7 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.picture("start")
         await phone.page("document.getElementById('let-ring-yes').click()")
         await until(lambda: companion.app_lines, 20)
+        await phone.page_until("document.getElementById('let-ring').hidden")
         await phone.picture("allowed")
 
         # Closed and locked: the call comes over the lock screen, and doesn't say there what it is about
@@ -232,10 +236,18 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await until(lambda: not companion.listeners, 30)
         assert (await companion.ringer.ring("Dinner?"))[0]
         await phone.until_front("RingActivity")
-        await asyncio.sleep(1)
-        await phone.press(where["Decline"])  # a slow emulator needs half a minute to say where a button is
+        taps = 0
+        while companion.ringer.now and taps < 8:  # a tap while the screen still wakes up is lost; a person taps again
+            await asyncio.sleep(2)
+            await phone.press(where["Decline"])
+            taps += 1
+            with contextlib.suppress(AssertionError):
+                await until(lambda: not companion.ringer.now, 3)
+        print("declined after", taps, "taps")
+        if companion.ringer.now:
+            await phone.picture("still-rings")
         await until(lambda: not companion.ringer.now, 50)
-        phone.check(companion.ringer.last.state == "declined", f"declined on the phone, but it was {companion.ringer.last.state}")
+        phone.check(companion.ringer.last.state == "declined", f"declined on the phone, but it was {companion.ringer.last.state}: {await phone.log()}")
         phone.check("RingActivity" not in await phone.in_front(), "the call's screen stays after declining")
         assert await companion.notify("Your timer is over.") == 1
         await phone.unlock_for_good()
@@ -247,6 +259,8 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.picture("notes")
         phone.check(note_shown, "the note isn't among the notifications")
         await phone.shell("cmd statusbar collapse")
+        await phone.shell("input keyevent HOME")  # the open page would ring itself
+        await until(lambda: not companion.listeners, 30)
 
         # In use: the call is a banner on top, and the phone's own ringtone plays
         assert (await companion.ringer.ring("Dinner?"))[0]
