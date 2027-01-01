@@ -320,7 +320,9 @@ def prefs_answers():
         "broken_report": "# Jarvis: the voice part stopped\n\nError: OSError: [Errno -9999] Unanticipated host error",
         "prefs.care": {"backup": {"on": True, "copy": "", "last": None, "suggested": ["G:\\My Drive\\Jarvis backups"]},
                        "sync": {"folder": "G:\\My Drive\\Jarvis sync", "suggested": [], "pc": "Laptop",
-                                "others": [{"pc": "Desktop", "when": 1.7664e9}]}},
+                                "others": [{"pc": "Desktop", "when": 1.7664e9}]},
+                       "keys": {"on": True, "others": [{"pc": "Desktop", "when": 1.7664e9, "opens": True}], "last": 1.7664e9,
+                                "error": "", "suggested": "", "count": 7}},
     }
 
 

@@ -102,6 +102,7 @@ const jarvis = {
     }
     else if (event.type === "draft") onDraft(event.job, event.draft);
     else if (event.type === "made_file") showMade(event.file);
+    else if (event.type === "keys_synced") keysCame();
     else if (event.type === "sources") showSources(event.sources);
     else if (event.type === "found_files") foundFiles = event.files;
     else if (event.type === "ask_about_picture") askAboutPicture();

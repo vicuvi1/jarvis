@@ -535,7 +535,7 @@ function renderCare(data) {
   const copied = backup.last ? `Last copy: ${shortTimeLabel(new Date(backup.last * 1000))}.` : "No copy there yet; the next daily backup makes one.";
   const rows = [extraRow("Copy backups to", data.error || (backup.copy ? copied : "A folder Google Drive or OneDrive keeps online. A backup has your memories, notes and conversations in it, not your keys."),
     folderField("Copy backups to", backup.copy, backup.suggested[0], (folder) => during("backup_copy", folder)))];
-  rows.push(extraRow("Second PC", sync.error || sync.message || "Choose the same shared folder on both PCs. Settings and protocols go over only when you click; keys never do.",
+  rows.push(extraRow("Second PC", sync.error || sync.message || "Choose the same shared folder on both PCs. Settings and protocols go over only when you click. Your API keys can stay the same by themselves, below.",
     folderField("Folder for the second PC", sync.folder, sync.suggested[0], (folder) => during("sync_folder", folder))));
   if (sync.folder) {
     const send = make("span", "setting-actions");
@@ -547,6 +547,52 @@ function renderCare(data) {
       box.append(take);
       rows.push(extraRow(other.pc, `Saved ${shortTimeLabel(new Date(other.when * 1000))}. Protocols you already have stay as they are.`, box));
     }
+    rows.push(keysRow(data.keys, during));
   }
   $("care-rows").replaceChildren(...rows);
+}
+
+const KEYS_TITLE = "The same keys on all my PCs";
+$("keys-everywhere").addEventListener("click", () => {
+  showSettingsTab("data");
+  const row = [...$("care-rows").children].find((one) => one.textContent.startsWith(KEYS_TITLE)) || $("care-rows").lastElementChild;
+  row?.scrollIntoView({ block: "center" });
+  row?.querySelector("input, button")?.focus();
+});
+
+/* The same API keys on all PCs (ui/key_sync.py). The password is typed once on each PC and only goes to Python. */
+function keysRow(keys, during) {
+  const title = KEYS_TITLE;
+  const others = keys.others.map((one) => one.pc).join(" and ");
+  if (keys.on) {
+    const buttons = make("span", "setting-actions");
+    const closed = keys.others.filter((one) => !one.opens).map((one) => one.pc).join(" and ");
+    buttons.append(smallButton("Compare now", () => during("key_sync", "now")), smallButton("Switch off", () => during("key_sync", "off")));
+    return extraRow(title, keys.error || (closed ? `${closed} uses another password. Switch it off there, then on again with the password from here.`
+      : `On. ${keys.count} ${keys.count === 1 ? "key" : "keys"}${others ? `, shared with ${others}` : ". Switch it on at your other PC too, with the same password"}. A key you add, change or remove follows within a minute or two.`), buttons);
+  }
+  const form = make("form", "setting-actions folder-field");
+  const field = make("input");
+  field.type = "text";
+  field.autocomplete = "off";
+  field.spellcheck = false;
+  field.placeholder = others ? `The password from ${others}` : "A password for them";
+  const on = make("button", "primary small", "Switch on");
+  form.append(field);
+  if (!others) form.append(smallButton("Make one", () => { field.value = keys.suggested; field.select(); }));
+  form.append(on);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    on.disabled = true;
+    during("key_sync", "on", field.value);
+  });
+  return extraRow(title, keys.error || (others ? `${others} shares its keys here. Type the password you chose there, and this PC has them too.`
+    : "Your API keys, in the shared folder and locked with a password you choose. Write it down: your other PC asks for it once. Your phone needs no keys."), form);
+}
+
+/* Keys came from another PC while Settings are open */
+function keysCame() {
+  if ($("settings").hidden) return;
+  prefs("care").then(renderCare).catch(console.warn);
+  window.pywebview.api.providers().then(renderProviders).catch(console.warn);
 }

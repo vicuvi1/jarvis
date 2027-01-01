@@ -221,6 +221,7 @@ class Api:
         self._app.window_ready = round(time.perf_counter() - STARTED_AT, 1)
         state = self._app.initial_state()
         threading.Thread(target=self._app.start_engine, daemon=True).start()
+        self._app.prefs.keys.start()
         return state
 
     def page_error(self, text: str, place: str):

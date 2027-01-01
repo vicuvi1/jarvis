@@ -2,7 +2,8 @@
 could send a bill stays within what it gives for free.
 
 The count lives in data/voice_letters.json, never in the settings: an imported or restored one would turn it back.
-Cartesia has its own count (voice/cartesia.py). Letters only, never words.
+Cartesia has its own count (voice/cartesia.py). Letters only, never words. Another PC of the user's with the same
+key uses the same free amount: what it spoke this month comes with the keys (ui/key_sync.py) and counts too.
 """
 import json
 import os
@@ -31,7 +32,8 @@ def _read() -> dict:
     """{place: {"month", "letters", "free_only"}}. A file that can't be read counts as used up."""
     try:
         saved = json.loads(FILE.read_text(encoding="utf-8"))
-        if any(type(one["letters"]) is not int or type(one["free_only"]) is not bool or not isinstance(one["month"], str)
+        if any(type(one["letters"]) is not int or type(one.get("elsewhere", 0)) is not int
+               or type(one["free_only"]) is not bool or not isinstance(one["month"], str)
                for one in saved.values()):
             raise ValueError("Not a count")
         return saved
@@ -57,11 +59,15 @@ def _write(count: dict) -> bool:
 def _one(count: dict, place: str) -> dict:
     """This month's count of one service, begun anew in a new month."""
     one = count.get(place) or {"month": month(), "letters": 0, "free_only": True}
-    return one if one["month"] == month() else one | {"month": month(), "letters": 0}
+    return one if one["month"] == month() else one | {"month": month(), "letters": 0, "elsewhere": 0}
+
+
+def _used(one: dict) -> int:
+    return one["letters"] + one.get("elsewhere", 0)
 
 
 def _fits(one: dict, place: str, text: str) -> bool:
-    return place not in CAN_BILL or not one["free_only"] or one["letters"] + len(text) <= FREE[place] * (1 - SPARE)
+    return place not in CAN_BILL or not one["free_only"] or _used(one) + len(text) <= FREE[place] * (1 - SPARE)
 
 
 def fits(place: str, text: str = "") -> bool:
@@ -95,9 +101,26 @@ def set_free_only(place: str, on: bool):
         _write(count | {place: _one(count, place) | {"free_only": bool(on)}})
 
 
+def spoken() -> dict:
+    """What this PC's voices used: {place: {"month", "letters"}}."""
+    with LOCK:
+        return {place: {name: one[name] for name in ("month", "letters")} for place, one in _read().items() if place in FREE}
+
+
+def set_elsewhere(others: list[dict]):
+    """What the user's other PCs used, each as spoken() says it."""
+    with LOCK:
+        count = _read()
+        for place in FREE:
+            used = sum(one[place]["letters"] for one in others if one.get(place, {}).get("month") == month())
+            if used != _one(count, place).get("elsewhere", 0):
+                count[place] = _one(count, place) | {"elsewhere": used}
+                _write(count)
+
+
 def card(place: str) -> dict:
     """For the voice room: used, total, free_only, can_bill and whether it may still speak."""
     with LOCK:
         one = _one(_read(), place)
-    return {"used": one["letters"], "total": FREE[place], "free_only": one["free_only"], "can_bill": place in CAN_BILL,
+    return {"used": _used(one), "total": FREE[place], "free_only": one["free_only"], "can_bill": place in CAN_BILL,
             "speaks": _fits(one, place, "A short sentence.")}

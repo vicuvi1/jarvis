@@ -652,6 +652,10 @@ alarms and reminders still come.
 (it holds your memories, notes and conversations, never your keys). A shared folder also carries settings and protocols to a
 second PC, only when you click. Protocols arrive without what starts them by itself.
 
+**The same API keys on all your PCs.** Settings → Backup: choose the shared folder on both PCs, then switch on "The same keys on all
+my PCs" with one password (Jarvis can make one). From then on a key you add, change or remove on one PC follows on the others within a minute
+or two. In the folder the keys are locked with that password. A Telegram bot, PINs and sign-ins stay on their PC, and your phone needs no keys.
+
 **When the voice stops.** The window says what happened in plain words, tries again by itself and has "Copy for Claude": a report
 with the last errors, without keys, email addresses or your Windows name. Look at it first under "What gets copied".
 

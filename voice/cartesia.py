@@ -47,7 +47,8 @@ SPARE_CREDITS = 1_000
 CREDITS_PER_MINUTE = FREE_CREDITS / 27
 FILE = DATA_DIR / "cartesia.json"
 LOCK = threading.Lock()
-NEW = {"used": 0, "day": 0, "again": "", "free_only": True, "refused": "", "problem": ""}
+# elsewhere: what the user's other PCs used with the same key (ui/key_sync.py)
+NEW = {"used": 0, "elsewhere": 0, "day": 0, "again": "", "free_only": True, "refused": "", "problem": ""}
 KEY_REST_SECS = 600.0
 USED_UP_REST_SECS = 3600.0
 
@@ -83,7 +84,7 @@ def _read() -> dict:
         if not isinstance(saved, dict) or "used" not in saved:
             raise ValueError("Missing credit count")
         count = NEW | saved
-        if (type(count["used"]) is not int or count["used"] < 0
+        if (type(count["used"]) is not int or count["used"] < 0 or type(count["elsewhere"]) is not int
                 or type(count["day"]) is not int or not 0 <= count["day"] <= 31
                 or type(count["free_only"]) is not bool or not isinstance(count["problem"], str)):
             raise ValueError("Invalid credit count")
@@ -99,7 +100,7 @@ def _read() -> dict:
     count["day"] = count["day"] or now.day
     if again is None or now >= again:
         if again:
-            count |= {"used": 0, "refused": "", "problem": "" if count["problem"] == "used_up" else count["problem"]}
+            count |= {"used": 0, "elsewhere": 0, "refused": "", "problem": "" if count["problem"] == "used_up" else count["problem"]}
         count["again"] = free_again(count["day"], now).isoformat()
     return count
 
@@ -126,7 +127,7 @@ def _fits(count: dict, text: str) -> bool:
         return True
     if count["refused"]:  # Cartesia said no before our count did: one phrase a day finds out when it says yes
         return count["refused"] < today().isoformat() and len(text) <= FREE_CREDITS - SPARE_CREDITS
-    return count["used"] + len(text) <= FREE_CREDITS - SPARE_CREDITS
+    return count["used"] + count["elsewhere"] + len(text) <= FREE_CREDITS - SPARE_CREDITS
 
 
 def fits(text: str = "") -> bool:
@@ -200,15 +201,31 @@ def set_day(day: int):
         _change(day=day, again=free_again(day, today()).isoformat())
 
 
+def spoken() -> dict:
+    """What this PC used, and until when that counts."""
+    with LOCK:
+        return {name: value for name, value in _read().items() if name in ("used", "again")}
+
+
+def set_elsewhere(others: list[dict]):
+    """What the user's other PCs used, each as spoken() says it; over once their month is."""
+    used = sum(one["used"] for one in others if one["again"] > today().isoformat())
+    with LOCK:
+        count = _read()
+        if count["elsewhere"] != used:
+            _write(count | {"elsewhere": used})
+
+
 def credits() -> dict:
     """For the settings page: used, left, minutes, day, again (ISO date), free_only, speaks (it may
     still be asked) and problem ("", "key" or "used_up")."""
     with LOCK:
         count = _read()
+        count["used"] += count["elsewhere"]
         left = max(0, FREE_CREDITS - count["used"])
         return {name: count[name] for name in ("used", "day", "again", "free_only", "problem")} | {
             "left": left, "total": FREE_CREDITS, "spare": SPARE_CREDITS,
-            "minutes": round(left / CREDITS_PER_MINUTE), "speaks": _fits(count, "A short sentence.")}
+            "minutes": round(left / CREDITS_PER_MINUTE), "speaks": _fits(count | {"elsewhere": 0}, "A short sentence.")}
 
 
 def headers(key: str) -> dict:

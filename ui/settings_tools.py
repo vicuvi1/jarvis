@@ -26,6 +26,7 @@ from core.what_works import ABILITIES, last_uses, verdict
 from plugins.memory.folder import JARVIS_FOLDER
 from ui.everything import catalog
 from ui.hotkey import DICTATION_KEYS, TALK_BUTTONS
+from ui.key_sync import KeySync
 from ui.made_files import made_folders
 from ui.sync import Sync
 from voice import cartesia, letters, room, services
@@ -49,7 +50,7 @@ ACCOUNTS = {"google", "todo", "weather", "telegram", "phone", "companion", "mone
 ACTIONS = {"values", "changed", "reset", "connections", "test", "export", "import_file", "sentences", "guide_done",
            "set_voice", "modes", "save_mode", "switch_mode", "voice", "set_voice_extra", "learn_voice", "forget_voice",
            "dictated", "retype", "keep_haiku", "set_offline_model", "care", "backup_copy", "sync_folder", "sync_send",
-           "sync_take", "voice_route", "cartesia", "room", "listen", "services", "choose_vault", "microphones"}
+           "sync_take", "key_sync", "voice_route", "cartesia", "room", "listen", "services", "choose_vault", "microphones"}
 VOICE_EXTRAS = ("live_words", "talk_button", "read_key", "box_key", "only_my_voice", "both_languages")
 # Kept by Jarvis itself, about this PC, or not a choice made on the settings page
 NOT_CHOICES = {"audio_profiles", "input_device", "mini_place", "layout", "talk_look", "alerts_until", "corrections",
@@ -69,6 +70,7 @@ class SettingsTools:
     def __init__(self, app):
         self.app = app
         self.sync = Sync(app, self.settings_data, self.read_file)
+        self.keys = KeySync(app, self.sync.folder)
 
     def do(self, action: str, *args):
         if action not in ACTIONS:
@@ -329,10 +331,10 @@ class SettingsTools:
     # Backups in the cloud, and a second PC
 
     def care(self) -> dict:
-        """The backup copy and the shared folder. {backup: {copy, suggested, last}, sync}"""
+        """The backup copy, the shared folder and the keys in it. {backup: {copy, suggested, last}, sync, keys}"""
         plugin = self.app.plugin("housekeeping")
         copy = str(plugin.ctx.settings.get("backup_second_folder") or "").strip() if plugin else ""
-        return {"sync": self.sync.state(), "backup": {
+        return {"sync": self.sync.state(), "keys": self.keys.state(), "backup": {
             "on": bool(plugin), "copy": copy, "last": last_backup(Path(copy)) if copy else None,
             "suggested": [str(one / "Jarvis backups") for one in cloud_folders()]}}
 
@@ -344,6 +346,13 @@ class SettingsTools:
     def sync_folder(self, folder: str) -> dict:
         self.app.settings.set("sync_folder", str(folder).strip())
         return self.care()
+
+    def key_sync(self, what: str, password: str = "") -> dict:
+        """The same API keys on all PCs. what: "on" (with the password), "now" or "off"."""
+        keys = self.keys
+        error = keys.switch_on(password) if what == "on" else keys.switch_off() if what == "off" else keys.look(now_please=True)
+        care = self.care()
+        return care | {"keys": care["keys"] | {"error": error}}
 
     def sync_send(self) -> dict:
         return self.care() | {"sync": self.sync.send()}

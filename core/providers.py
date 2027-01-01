@@ -142,6 +142,16 @@ def price(text) -> float | None:
     return number
 
 
+def on_this_pc(address: str) -> bool:
+    return urlparse(address).hostname in THIS_PC
+
+
+def good_address(address: str) -> bool:
+    """https, or http to this PC only: a key never travels in the open."""
+    url = urlparse(address)
+    return bool(url.hostname) and (url.scheme == "https" or url.scheme == "http" and on_this_pc(address))
+
+
 def add(settings: Settings, values: dict) -> dict:
     """Check the form and save the model. With "account" it is one more model of a saved account:
     the address and the key are that account's. Nothing is sent anywhere. Raises ValueError with a
@@ -160,9 +170,7 @@ def add(settings: Settings, values: dict) -> dict:
         raise ValueError("Fill in a name and a model.")
     if name.lower() == CLAUDE:
         raise ValueError("Claude is already there. Pick another name.")
-    url = urlparse(address)
-    if not url.hostname or not (url.scheme == "https"
-                                or url.scheme == "http" and url.hostname in THIS_PC):
+    if not good_address(address):
         raise ValueError("The address must start with https:// (http:// only for this PC).")
     try:
         prices = {key: price(values.get(key)) for key in ("price_in", "price_out")}
@@ -195,6 +203,14 @@ def remove(settings: Settings, provider_id: str, instead: dict | None = None):
     is never handed on silently: `instead` says for each who takes it, "claude", another model's
     id or PAUSE. Raises InUse, with nothing changed, when it doesn't."""
     _forget(settings, {provider_id}, instead)
+
+
+def take_over(settings: Settings, account_id: str, key: str, models: list[dict]):
+    """An account as another PC of the user has it (ui/key_sync.py). A model that has a role here stays."""
+    came, roles = {model["id"] for model in models}, {settings.get(role) for role in ROLES}
+    staying = [p for p in settings.get("providers") if p["id"] not in came and (account_of(p) != account_id or p["id"] in roles)]
+    settings.set("providers", [*staying, *models])
+    Secrets("app").set(secret_name(account_id), key)
 
 
 def disconnect(settings: Settings, account_id: str, instead: dict | None = None):
