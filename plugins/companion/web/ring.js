@@ -108,4 +108,5 @@ async function clearRingNotice() {
 
 $("ring-answer").onclick = () => ringing && answerRing(ringing.id);
 $("ring-decline").onclick = declineRing;
-$("ring-screen").addEventListener("close", declineRing); // Escape or the back gesture
+// Escape or the back gesture. Open again already: what closed was the call before
+$("ring-screen").addEventListener("close", () => $("ring-screen").open || declineRing());

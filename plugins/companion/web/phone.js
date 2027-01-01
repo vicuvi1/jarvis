@@ -177,8 +177,8 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 let ownStepBack = false; // we took our step out of the history ourselves
 
 function openLayer(dialog) {
+  dialog.classList.remove("leaving"); // opened again while it still went away: it stays
   if (dialog.open) return;
-  dialog.classList.remove("leaving");
   dialog.showModal();
   followHistory();
 }
@@ -188,6 +188,7 @@ function closeLayer(dialog, answer) {
   if (still.matches) return dialog.close(answer);
   dialog.classList.add("leaving");
   setTimeout(() => {
+    if (!dialog.classList.contains("leaving")) return;
     dialog.classList.remove("leaving");
     if (dialog.open) dialog.close(answer);
   }, LEAVE_MS);

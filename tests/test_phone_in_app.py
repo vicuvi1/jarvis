@@ -448,7 +448,12 @@ async def test_behind_another_app_only_the_phone_itself_rings(companion, app):  
 
         page.evaluate("appRings = false")  # without the app's notifications the page is all there is
         page.evaluate(ring)
-        assert page.evaluate("ringing.id") == "a"
+        for motion in ("reduce", "no-preference"):
+            page.emulate_media(reduced_motion=motion)
+            page.evaluate(f"() => {{ stopRinging(); {ring}; }}")
+            page.wait_for_timeout(600)
+            assert page.evaluate("ringing?.id") == "a", "the screen of the call before was still closing: that is no no to this one"
+            assert page.locator("#ring-screen").is_visible()
         page.evaluate("ringOver('a')")
         assert not page.evaluate("Boolean(ringing)")
 
