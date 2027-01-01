@@ -3,7 +3,7 @@
     <string name="app_name">Jarvis</string>
 
     <string name="setup_title">Connect to Jarvis</string>
-    <string name="setup_how">At the PC open More, Your phone. Scan the code you see there.</string>
+    <string name="setup_how">At the PC open Settings, Your phone. Scan the code you see there.</string>
     <string name="scan">Scan the code</string>
     <string name="or_type">Or type the address under the code</string>
     <string name="address_example">name.tailnet.ts.net:8765</string>
@@ -14,7 +14,7 @@
     <string name="nothing_opens_it">Nothing on this phone opens that.</string>
 
     <string name="scan_words">Point the camera at the code on your PC</string>
-    <string name="not_our_code">That is another code. Jarvis\'s is at the PC under More, Your phone.</string>
+    <string name="not_our_code">That is another code. Jarvis\'s is at the PC under Settings, Your phone.</string>
     <string name="allow_camera">Allow the camera for Jarvis in your phone\'s settings, or type the address.</string>
     <string name="close">Close</string>
 

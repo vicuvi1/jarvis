@@ -563,7 +563,7 @@ answered in the chat and not out loud at the PC; /tasks and /waiting list jobs a
 Only the answer to your own question goes back, never something asked at the PC meanwhile. A
 "yes" is never taken from Telegram. Telegram is not end-to-end encrypted.
 
-**Jarvis on your phone** (iPhone and Android). Open More → Your phone at the PC and follow the
+**Jarvis on your phone** (iPhone and Android). Open Settings → Your phone at the PC and follow the
 steps: install Tailscale on the PC and the phone (free, the same account on both; the panel has a QR
 code that opens it on the phone), turn on MagicDNS and HTTPS Certificates in your Tailscale account,
 then scan Jarvis's QR code (5 minutes, one use) and choose a PIN. On Android, tap Install on the page
