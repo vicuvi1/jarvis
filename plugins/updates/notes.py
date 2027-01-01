@@ -24,16 +24,12 @@ NOTES = [
         "Answers start sooner: your words are ready when you stop talking, and Claude's connection is open by then.",
         "The main window is calmer. Small grey text is easier to read, the menu shrinks to icons beside an open task instead of "
         "disappearing, and with Motion set to Still nothing slides or fades.",
+        "After you stop Jarvis or talk over it, Cartesia's and OpenAI's voices start sooner. The connection was opened too late then.",
     ]},
     {"version": "0.23.0", "date": "2027-01-01", "items": [
         "A command you sent on Telegram while the PC was off isn't run hours later. Jarvis tells you, and you can send it "
         "again. Questions are still answered.",
         "A Kokoro voice whose download broke off is fetched again. Before, the broken file stayed and the voice didn't work.",
-    ]},
-    {"version": "0.22.2", "date": "2026-12-31", "items": [
-        "Quick commands are answered sooner. Jarvis works out your words as soon as you pause, not only once it is sure that "
-        "you are done. When you go on talking, it listens to the whole sentence as before.",
-        "After you stop Jarvis or talk over it, Cartesia's and OpenAI's voices start sooner. The connection was opened too late then.",
     ]},
     {"version": "0.22.1", "date": "2026-12-31", "items": [
         "Answers come sooner: backups, tidying and the search index no longer hold them up, and each answer looks up history and today's costs faster.",

@@ -1343,9 +1343,8 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
 - The connection to Claude opens when the user starts to talk (`CountingLLM.prepare`, a free request without anything of the user's) and is kept for five
   minutes: the library alone closes it after five quiet seconds
 
-## The connection after a Stop, and Cartesia's WebSocket (0.22.2, tests/test_cartesia.py)
+## The connection after a Stop, and Cartesia's WebSocket (0.24.0, tests/test_cartesia.py)
 - `HttpVoice.stream` forgets its warm connection at the start of a phrase (`_warmed = 0.0`): a phrase that is cut off closes it, and `prepare` has to open a new one
 - Cartesia's WebSocket isn't used: against a pretend Cartesia it started no sooner than a request on an open connection (213 and 214 ms) and later on a
   closed one (577 and 465 ms). Not measured with the real one yet: `scripts/cartesia_speed.py --real` compares both with the user's key (about 900 credits).
   What it could still bring is one melody over the phrases of an answer ("continuations"): nobody has tried that
-- The release 0.22.2 has its own early listening (`HeardAhead`, from its branch); `main` has only the one under "Sooner"
