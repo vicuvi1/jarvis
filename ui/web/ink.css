@@ -41,7 +41,7 @@ body:is(.focus.ink, .ink-simple) .stat { border-color: var(--line); background: 
 .page-places .place { width: auto; min-height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-1); }
 .page-places .place b:empty { display: none; }
 body.focus.ink #things-kinds { flex: none; }
-body.focus.ink #things-kinds > button { padding: 0 7px; }
+body.focus.ink #things-kinds > button { padding: 0 5px; } /* one row, also with a wider font or bigger numbers */
 body.focus.ink .rail .on-pill .channel-dot { background: var(--dot); }
 
 /* The small light on Home has Dot's colour: green only while it listens */
