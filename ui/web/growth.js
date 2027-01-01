@@ -660,7 +660,11 @@
     try {
       const data = await window.pywebview.api.growth(action, value);
       if (id !== generation || !active() || state?.private) return;
-      if (data?.error) {
+      if (!data) {
+        $("growth-error").textContent = "Growth didn't load. Open it again to try again.";
+        return;
+      }
+      if (data.error) {
         $("growth-error").textContent = data.error;
         return;
       }

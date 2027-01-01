@@ -899,6 +899,9 @@ Each plugin = folder `plugins/<name>/` with:
   A failure is explained once: the failed step in the chat, Jarvis's own words on the big screen; the red card
   only when there is something to do ("Ask again", "Open Connect"). The stage is one flat colour, the same as
   the page (`--bg`), because the hologram's canvas is see-through
+- Design skills (`.claude/skills`, 2026-12-30: Impeccable and seven of Emil Kowalski's): review only, `documentation/design.md` wins, no hook, nothing
+  sent (`IMPECCABLE_OFFLINE=1`). Text in the main look needs 4.5 : 1 too: `ink_tokens` in `tests/test_design.py`.
+  What the review found and how it must stay: `tests/test_design_review.py`. `:is()` takes no `::before`: write such a rule out, or it does nothing
 - Closing by name (`close_apps`, `plugins/system`): a document is also found by the title its window shows
   (without ".pdf"), and a page in a browser closes with Ctrl+W in that window, never the whole browser
 - Mini Jarvis (`ui/mini.py`, `mini.html`, setting `mini_window`): a second pywebview window, made with

@@ -33,6 +33,13 @@ def accent_tokens(accent: str, theme: str) -> dict[str, str]:
     return names
 
 
+def ink_tokens(theme: str) -> dict[str, str]:
+    """The colours of Ink, the main window, and of the simple chat, which shares them."""
+    look = read("scenes.css").split("body:is(.focus.ink, .simple.ink-simple) {")[1]
+    start = "&:is(:not(.light), .waking) {" if theme == "dark" else ":root &.light:not(.waking) {"
+    return tokens(theme) | dict(re.findall(r"--([\w-]+):\s*([^;]+);", look.split(start)[1].split("}")[0]))
+
+
 def brightness(colour: str) -> float:
     parts = [int(colour[place:place + 2], 16) / 255 for place in (1, 3, 5)]
     red, green, blue = [part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts]
@@ -68,6 +75,22 @@ def test_text_is_readable_on_every_surface(text, surface, theme):
 def test_text_is_readable_on_filled_buttons(filled, theme):
     names = tokens(theme)
     assert contrast(names["ink"], names[filled]) >= 4.5
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_text_is_readable_in_the_main_look(theme):
+    names = ink_tokens(theme)
+    for text in ["text", "soft", "muted", "faint", "accent", "success", "warning", "danger"]:
+        for surface in ["bg", "rail", "surface-1", "surface-2", "surface-3", "bubble-mine"]:
+            assert contrast(names[text], names[surface]) >= 4.5, f"{text} on {surface}"
+    for filled in ["accent", "accent-hover"]:
+        assert contrast(names["ink"], names[filled]) >= 4.5, f"ink on {filled}"
+    greys = [contrast(names[text], names["bg"]) for text in ["text", "soft", "muted", "faint"]]
+    assert greys == sorted(greys, reverse=True), "each grey is quieter than the one before"
+
+
+def test_the_hint_in_an_empty_box_has_our_grey_not_the_browsers():
+    assert ":where(input, textarea)::placeholder { color: var(--faint); opacity: 1; }" in read("style.css")
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])

@@ -562,6 +562,7 @@ select, input[type="text"], input[type="password"], input[type="number"] {
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+:where(input, textarea)::placeholder { color: var(--faint); opacity: 1; }
 input[type="range"] { height: 22px; appearance: none; background: none; cursor: pointer; }
 input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent-line), var(--accent)); }
 input[type="range"]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -7px; appearance: none; border: 0; border-radius: 50%; background: white; box-shadow: 0 1px 5px rgb(0 0 0 / 0.45); }

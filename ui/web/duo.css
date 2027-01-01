@@ -77,7 +77,7 @@ body.board-open .holo-light { z-index: 8; }
 .idea-words small { color: var(--faint); font-size: var(--fs-ui); }
 .more-row { margin-top: auto; }
 body.rail-hidden .rail { display: none; }
-@media (max-width: 1240px) { body.task-open .rail { display: none; } }
+@media (max-width: 1240px) { body.task-open:not(.focus.ink) .rail { display: none; } }
 @media (max-width: 760px) { .rail { width: 64px; padding-inline: 10px; } .rail :is(.brand span, .search :is(span, kbd), .cap, .channels, .nav span, .nav b, .well) { display: none; } .rail .brand { padding-inline: 2px; } .search { justify-content: center; padding: 0; } .nav { padding: 0 12px; } .more-row { margin-top: auto !important; } }
 
 /* "More": earlier chats and everything that isn't needed all day */
@@ -331,6 +331,8 @@ body.waking .stage-orb { flex: none; width: 100%; height: 52vh; margin-top: auto
 @keyframes slide-in { from { transform: translateX(60px); opacity: 0; } }
 
 /* Still, Minimal, or reduced motion in Windows: everything simply appears. At rest nothing moves. */
-body:is([data-motion="still"], [data-graphics="minimal"]) :is(.rail, .main, .right, .stage, .more-menu, .board, .panel) :is(*, *::before, *::after) { animation: none !important; transition: none !important; }
+body:is([data-motion="still"], [data-graphics="minimal"]) *,
+body:is([data-motion="still"], [data-graphics="minimal"]) *::before,
+body:is([data-motion="still"], [data-graphics="minimal"]) *::after { animation: none !important; transition: none !important; }
 body.resting :is(.main, .right, .stage) * { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

@@ -228,6 +228,7 @@ body:is(.focus.ink, .simple.ink-simple) {
   --column-ink: min(740px, calc(100% - 48px));
   --body-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display-font: "Urbanist", "Inter", sans-serif;
+  font-weight: 400;
   --dot-idle: #f2f2f5;
   --dot-listen: #5ce6b8;
   --dot-think: #a594ff;
@@ -238,14 +239,14 @@ body:is(.focus.ink, .simple.ink-simple) {
   --dot-glow: #ffffff26;
   &:is(:not(.light), .waking) {
     --bg: #111112; --rail: #141416; --surface-1: #161618; --surface-2: #1e1e22; --surface-3: #28282d;
-    --line: #ffffff10; --line-strong: #ffffff1d; --hairline: #ffffff0e; --edge: #27272c; --edge-strong: #393941;
+    --line: #ffffff18; --line-strong: #ffffff28; --hairline: #ffffff12; --edge: #2c2c32; --edge-strong: #404048;
     --soft: #c4c4cc; --text: #f1f1f4; --muted: #a4a4ae; --faint: #90909a;
     --accent: #f4f4f6; --accent-hover: #ffffff; --ink: #111112;
     --bubble-mine: #222227; --fill: #ffffff08; --fill-strong: #ffffff12;
   }
   :root &.light:not(.waking) {
     --bg: #fafafa; --rail: #f3f3f5; --surface-1: #ffffff; --surface-2: #f4f4f6; --surface-3: #e9e9ee;
-    --line: #11111214; --line-strong: #11111224; --hairline: #11111210;
+    --line: #11111228; --line-strong: #1111123d; --hairline: #1111121a;
     --text: #141416; --soft: #44444c; --muted: #54545e; --faint: #62626c;
     --accent: #141416; --accent-hover: #2a2a30; --ink: #ffffff;
     --success: #117054; --bubble: #ffffff; --raised: #ffffff; --edge: #dcdce2; --edge-strong: #c4c4cc;
@@ -327,7 +328,7 @@ body.focus.ink {
   & :is(#things, #growth, #desk) {
     max-width: 820px; margin-inline: auto; font-family: var(--body-font);
   }
-  & :is(#things, #growth) { padding-bottom: 110px; }
+  & :is(#things, #growth, #history) { padding-bottom: 96px; }
   & #desk h2 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; color: var(--text); }
   & :is(#things, #growth, #desk) h3 { font-size: 14px; font-weight: 600; letter-spacing: -.01em; color: var(--text); }
   & :is(.thing-card, .growth-card, .growth-row, .task) {
@@ -347,7 +348,7 @@ body.focus.ink {
   & .chat .work-card.now { border: 0; background: none; padding: 0; margin: 6px 0 16px; width: 100%; max-width: none; gap: 5px; }
   & .work-card.now .steps { gap: 2px; }
   & .work-card.now .step { padding: 6px 0 6px 28px; font: 400 14px/1.5 var(--body-font); color: var(--muted); }
-  & .step:not(:last-child)::after { content: ""; position: absolute; left: 8px; top: 26px; bottom: -6px; border-left: 1px dashed var(--line-strong); opacity: .65; }
+  & .work-card.now .step:not(:last-child)::after { content: ""; position: absolute; left: 8px; top: 26px; bottom: -6px; border-left: 1px dashed var(--line-strong); opacity: .65; }
   & .work-card.now .step:is(.ok,.running)::before { content: ""; width: 16px; height: 16px; top: 8px; left: 1px; border: none; background: currentColor; mask: radial-gradient(circle, black 20%, transparent 23%); animation: none; }
   & .work-card.now .step.ok::before { color: var(--muted); }
   & .work-card.now .step.error::before { top: 7px; }
@@ -592,6 +593,8 @@ body.ink #growth-tabs [aria-selected=true] { box-shadow: inset 0 -2px var(--acce
   body.ink-stage[data-doing=searching] #stage-orb::before { animation: ink-search 1.4s ease-in-out infinite; }
   body.focus.ink:not(.at-home)[data-doing=acting] #headline::before, body.ink[data-doing=acting] #hero .ink-face,
   body.ink-stage[data-doing=acting] #stage-orb::before { animation: ink-type .72s ease-in-out infinite; }
+  body.focus.ink.at-home.resting .kimi-wordmark span { animation-name: kimi-letter-in, none; }
+  body.ink.resting[data-state=idle] #hero .ink-face { animation-name: ink-arrive, none; }
   body.ink #growth-tabs button, body.ink .rail .nav { transition: background-color .16s, color .16s; }
   body.ink #growth :is(.growth-row,.growth-card), body.ink .task { animation: orbit-enter .18s ease-out; }
 }

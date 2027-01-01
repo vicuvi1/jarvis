@@ -36,7 +36,7 @@ body.stage-on:not(.chat-open) { --gap: 0px; }
 .pill { position: absolute; z-index: -1; border-radius: var(--r-lg); background: var(--accent-fill); pointer-events: none; }
 .pill[data-way="on"] { transition: right 0.36s var(--ease), bottom 0.36s var(--ease), left 0.55s var(--in-out), top 0.55s var(--in-out); }
 .pill[data-way="back"] { transition: left 0.36s var(--ease), top 0.36s var(--ease), right 0.55s var(--in-out), bottom 0.55s var(--in-out); }
-[data-slide] .on-pill { border-color: transparent !important; background: none !important; color: var(--ink) !important; font-weight: 600; filter: none !important; transition: color 0.3s !important; }
+[data-slide] .on-pill { border-color: transparent !important; background: none !important; color: var(--ink) !important; font-weight: 600; filter: none !important; transition: color 0.3s; }
 [data-slide] .on-pill :is(b, small, svg) { color: inherit; }
 .on-pill .channel-dot { background: var(--ink); }
 .nav.on-pill b { background: color-mix(in oklab, var(--ink) 14%, transparent); }

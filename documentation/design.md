@@ -27,6 +27,9 @@ user says they may go: don't build anything new for them.
   ("Searching the web", then "Searched the web"); the pages it found as chips; the page Claude is writing with its newest lines; and
   a card for the finished file. Once the answer is there the steps fold into one line. Only what is being done moves.
 - Before and after stand next to each other, as in a code review: old lines on a red ground, new ones on a green one.
+- Text to read is regular (400); only headings, labels and buttons are heavier. Segoe UI already looks bold at 500.
+- The small state light on Home has Dot's colour. Numbers stand on plain tiles without a colour.
+- When there isn't room for the menu and an open task, the menu shrinks to its icons. It never goes away by itself.
 - Settings open with Basics: at most ten rows, the ones most people change. Everything else has its own section.
 
 ## Focus
@@ -124,6 +127,16 @@ python -m pytest tests/test_every_section.py
 
 goes through every section with late, missing, no and real data, by keyboard, at three window sizes. A new section gets
 a line in `SECTIONS` there.
+
+### The design skills
+
+`.claude/skills` holds Impeccable and seven of Emil Kowalski's skills (since 2026-12-30, the user's choice). They review; this file
+decides. When a skill's taste and a rule here disagree, the rule here wins, and nothing is changed before the user said so.
+
+- Impeccable's check after every edit is off (`.impeccable/config.json`), and so is everything it would send. Its program
+  is not in Git: run its commands with `IMPECCABLE_OFFLINE=1`, never `audit-storage` or `critique-storage`.
+- The page needs its made-up data: open a screen of `scripts/ui_tour.py` in a browser with `--remote-debugging-port`, then
+  `impeccable detect --cdp <port> --json`. "Gradient text" on the name and white text on a pill are not mistakes.
 
 ## Decided for the 2026-12 redesign
 

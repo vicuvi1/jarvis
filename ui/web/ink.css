@@ -8,19 +8,32 @@ body.focus.ink #more-button { position: absolute; top: 10px; right: 9px; width: 
 body.focus.ink #more-button > span { display: none; }
 body.focus.ink #more-news:not(:empty) { position: absolute; top: 3px; right: 2px; min-width: 8px; width: 8px; height: 8px; padding: 0; font-size: 0; background: var(--warning); }
 body.focus.ink #rail-update { margin-top: auto; }
+/* Only the icons: in a small window, and beside the tasks or an open task when there isn't room for both */
 @media (max-width: 760px) {
   body.focus.ink .rail { width: 64px; padding: 12px 9px; }
   body.focus.ink .rail .nav { justify-content: center; padding: 0; }
   body.focus.ink #more-button { position: static; order: 2; margin-top: auto !important; }
 }
+@media (max-width: 1320px) {
+  body.focus.ink:is(.task-open, .desk-open) .rail { width: 64px; padding: 12px 9px; }
+  body.focus.ink:is(.task-open, .desk-open) .rail .nav { justify-content: center; padding: 0; }
+  body.focus.ink:is(.task-open, .desk-open) .rail .ink-tools { display: none; }
+  body.focus.ink:is(.task-open, .desk-open) .rail :is(.brand span, .search :is(span, kbd), .cap, .channels, .channel-name, .nav > :is(span, b), .well) { display: none; }
+  body.focus.ink:is(.task-open, .desk-open) .rail .search { justify-content: center; padding: 0; }
+  body.focus.ink:is(.task-open, .desk-open) #more-button { position: static; order: 2; margin-top: auto !important; }
+}
 
-/* "…": what you may need in the middle of a talk, in one short list */
-body.focus.ink .more-menu { inset: 50px auto auto 10px; width: 244px; height: auto; max-height: calc(100vh - 62px); padding: 6px; border-radius: 14px; }
-body.focus.ink .more-menu:popover-open { display: block; overflow-y: auto; transform-origin: 80% 0; animation-duration: 0.18s; }
+/* "…": what you may need in the middle of a talk, beside the menu so Home and Search stay visible */
+body.focus.ink .more-menu { inset: 50px auto auto calc(clamp(196px, 15.5vw, 220px) + 8px); width: 244px; height: auto; max-height: calc(100vh - 62px); padding: 6px; border-radius: 14px; }
+body.focus.ink .more-menu:popover-open { display: block; overflow-y: auto; transform-origin: 0 0; animation-duration: 0.18s; }
 body.focus.ink .more-menu .more-places { padding: 0; overflow: visible; mask-image: none; }
 body.focus.ink .more-menu .places { padding: 0; margin: 0; border: 0; }
 body.focus.ink .more-menu :is(.more-now, .more-picks, #settings-button, #alerts-button, #signal-options) { display: none; }
 @media (max-width: 760px) { body.focus.ink .more-menu { inset: auto auto 12px 72px; } }
+@media (max-width: 1320px) { body.focus.ink:is(.task-open, .desk-open) .more-menu { inset: auto auto 12px 72px; } }
+
+/* Numbers stand on plain tiles: a colour would have to mean something */
+body:is(.focus.ink, .ink-simple) .stat { border-color: var(--line); background: var(--surface-2); }
 
 /* A page's own places, next to each other under its title */
 .page-places:empty, .settings-tabs-name:has(+ .settings-places:empty) { display: none; }
@@ -30,15 +43,32 @@ body.focus.ink .more-menu :is(.more-now, .more-picks, #settings-button, #alerts-
 body.focus.ink #things-kinds { flex: none; }
 body.focus.ink #things-kinds > button { padding: 0 7px; }
 body.focus.ink .rail .on-pill .channel-dot { background: var(--dot); }
+
+/* The small light on Home has Dot's colour: green only while it listens */
+body.focus.ink:not(.voice-out, [data-state=loading], [data-state=muted]) { --signal: var(--dot-color); }
 .page-places .place b { margin-left: 4px; color: var(--warning); }
 
 .at-history #history { display: flex; }
+body.focus.ink :is(#things, #history, #growth) { mask-image: none; }
+body.focus.ink.at-things #things { border-bottom: 1px solid var(--line); }
+body.focus.ink.at-things #ask { margin-top: 10px; }
+body.focus.ink.at-things .things { padding-top: 10px; }
+body.focus.ink.at-things #things h2 { margin-bottom: 8px; }
+body.focus.ink.at-things #library-more { margin-bottom: 10px; }
+body.focus.ink.at-things .things-tools { gap: 6px; margin-bottom: 8px; }
+body.focus.ink.at-things .thing-card { padding: 12px 14px; }
+body.focus.ink.at-things .things-cards > * { margin-bottom: 12px; }
+body.focus.ink #history { max-width: 820px; margin-inline: auto; padding-bottom: 96px; font-family: var(--body-font); }
 .history-chats .more-chats { padding: 0; border: 0; }
 .history-chats .find-row { padding: 0; }
 .history-chats .find-row [data-commands] { display: none; }
 .history-chats .runs { min-height: 0; margin-top: 12px; padding: 0; overflow: visible; }
-.history-chats .run { min-height: 44px; font-size: var(--fs-message); }
-.history-chats .runs-label { margin: 20px 10px 6px; font-size: var(--fs-small); }
+.history-chats .run {
+  min-height: 48px; padding: 0 14px; margin: 2px 0; border-radius: 12px;
+  color: var(--text); font-size: 15px; font-weight: 400;
+}
+.history-chats .run:hover { background: var(--surface-2); }
+.history-chats .runs-label { margin: 18px 14px 6px; font-size: var(--fs-small); color: var(--faint); }
 
 /* Settings: Jarvis's own pages stand under the sections, like the sections themselves */
 .settings-places { display: contents; }
@@ -67,6 +97,9 @@ body.ink-stage:has(#broken:not([hidden])) .stage-orb { margin-top: 270px; }
 body.ink-stage .stage-words { font-family: var(--display-font); }
 body.ink-stage :is(.stage-said, .stage-state) { letter-spacing: -0.01em; }
 body.ink-stage .stage-talk { min-height: 46px; border-radius: 999px; background: var(--accent); color: var(--ink); font-size: var(--fs-body); }
+body.ink-stage .stage-tag {
+  padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface-1);
+}
 body.ink-stage #stage-chat { border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-1); }
 body.ink-stage .stage-exit { border-radius: 10px; color: var(--soft); }
 body.ink-stage.waking #stage-orb::before { background-color: var(--dot-need); }

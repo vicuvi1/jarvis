@@ -85,7 +85,7 @@ def shift(tmp_path, monkeypatch):
                           log=SimpleNamespace(warning=lambda *_: None))
     monkeypatch.setattr(manifest, "packed", lambda: None)
     watcher = Watcher(ctx)
-    watcher.source_root = lambda: {"root": root}
+    watcher.source_root = lambda: {"root": root, "same": True, "why": ""}
     made = watcher.night
     made.clock = lambda: clock.now
     made.idle_secs = lambda: clock.idle

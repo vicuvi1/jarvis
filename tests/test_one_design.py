@@ -109,14 +109,16 @@ def test_every_look_can_be_chosen_from_every_other_one(browser):
 
 
 def test_history_finds_a_chat_and_opens_it(browser):
-    page, errors = open_ink(browser, answers={"conversations": CHATS, "questions": [{"key": "q", "kind": "misheard", "heard": "chimer", "meant": "timer"}]})
+    page, errors = open_ink(browser, answers={"conversations": CHATS, "questions": [{"key": "q", "kind": "misheard", "heard": "chimer", "meant": "timer"}],
+                                              "open_conversation": [{"ts": time.time(), "role": "user", "text": "Weekend trip", "channel": ""}]})
     page.keyboard.press("Control+f")
     assert page.locator("#history").is_visible() and page.is_visible("#find:focus")
     assert page.locator("#history .run").count() == 2
     page.evaluate("$('bar-questions').textContent = '1 question'; countMore()")
     assert page.inner_text("#history-news") == "1" and page.inner_text("#more-news") == ""
-    page.locator("#history .run", has_text="Weekend trip").click()
-    page.wait_for_function("window.calls.some(call => call[0] === 'open_conversation' && call[1] === 1)")
+    page.locator("#history .run", has_text="Page replacement").click()
+    page.wait_for_function("window.calls.some(call => call[0] === 'open_conversation' && call[1] === 2)")
+    page.wait_for_selector("#chat .message")
     assert not errors
     page.context.close()
 

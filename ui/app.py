@@ -823,10 +823,12 @@ class JarvisApp:
     def run(self):
         self.problem_log = problems.ProblemLog(self.db, self.settings)
         self.window_closed = threading.Event()
+        look = self.settings.get("layout") or {}
+        ground = "#fafafa" if look.get("theme") == "light" else "#111112"
         self.window = webview.create_window(
             "Jarvis", str(WEB_DIR / "index.html"), js_api=Api(self),
-            width=1180, height=800, min_size=(760, 560), fullscreen=False,
-            screen=main_screen(), background_color="#09110c",
+            width=1280, height=820, min_size=(760, 560), fullscreen=False,
+            screen=main_screen(), background_color=ground,
         )
         self.window.events.closing += self.on_closing
         self.window.events.loaded += self.accept_drops

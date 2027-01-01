@@ -121,7 +121,7 @@ function decorateConfirm() {
   // The headline already says that an approval waits: the card says what the yes will do.
   $("confirm-label").textContent = YES_KINDS[item?.tool]?.[0] || "Before I do this";
   $("confirm-yes").textContent = YES_KINDS[item?.tool]?.[1] || "Yes, do it";
-  $("confirm-target").hidden = !item?.target;
+  $("confirm-target").hidden = !item?.target || Boolean(summary?.includes(item.target));
   $("confirm-target").textContent = item?.target ? "Target: " + item.target : "";
   const expired = Boolean(item?.expired);
   if (expired) card.dataset.expired = "yes";
