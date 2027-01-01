@@ -1,0 +1,32 @@
+# The Android app (android/): builds it, runs its tests and Android's own checks. No key is needed: the app
+# for the phone is signed on the user's PC (scripts/phone_app.py), and this one is never published.
+name: android
+on:
+  push:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Android's parts
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null
+      - name: Build, tests and checks
+        working-directory: android
+        run: |
+          gradle --version | head -5
+          gradle --no-daemon --console=plain testDebugUnitTest lintDebug assembleDebug
