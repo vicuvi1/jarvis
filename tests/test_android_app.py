@@ -8,6 +8,7 @@ import contextlib
 import json
 import os
 import re
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree
@@ -27,6 +28,9 @@ APK = os.environ.get("ANDROID_APK", "")
 APP = "app.jarvis.phone.debug"
 PICTURES = Path(os.environ.get("ANDROID_PICTURES", "."))
 pytestmark = pytest.mark.skipif(not APK, reason="needs an Android emulator")
+
+
+WORTH_READING = re.compile(r"jarvis|AndroidRuntime|chromium|ANR in", re.IGNORECASE)
 
 
 class Android:
@@ -145,7 +149,8 @@ class Android:
         return "channel=calls" in (await self.shell("dumpsys notification --noredact")).split("Notification List:")[-1].split("mArchive")[0]
 
     async def log(self) -> str:
-        return await self.shell("logcat -d -t 400 | grep -iE 'jarvis|AndroidRuntime' | tail -40")
+        """What the phone wrote down about the app."""
+        return "\n".join([line for line in (await self.shell("logcat -d -t 4000")).splitlines() if WORTH_READING.search(line)][-300:])
 
 
 STICKS_OUT = """[...document.querySelectorAll("body *")].filter((one) => one.checkVisibility() &&
@@ -214,7 +219,11 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.shell("locksettings set-pin 1234")
         await phone.lock()
         await until(lambda: not companion.listeners, 30)
+        print("BEFORE THE RING", datetime.now(), "lines", list(companion.app_lines.values()), "pages", companion.listeners)
+        lines = list(companion.app_lines)
         rings, _ = await companion.ringer.ring("The laundry is done.")
+        await asyncio.sleep(3)
+        print("AFTER IT", datetime.now(), "same lines", lines == list(companion.app_lines), "waiting", [line.qsize() for line in companion.app_lines], companion.ringer.now)
         assert rings
         await phone.until_front("RingActivity")
         where = {words: await phone.sees(words) for words in ("Answer", "Decline")}
@@ -341,5 +350,5 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         raise
     finally:
         print("\n".join(["what isn't right:", *phone.wrong]))
-        (PICTURES / "log.txt").write_text(await phone.shell("logcat -d -t 3000 | grep -iE 'jarvis|AndroidRuntime|chromium' | tail -300"))
+        (PICTURES / "log.txt").write_text(await phone.log())
         await all_hung_up(calls, running)
