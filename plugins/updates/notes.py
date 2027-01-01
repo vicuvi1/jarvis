@@ -22,6 +22,8 @@ NOTES = [
         "Protocols can be changed by saying so (\"also open Spotify in my morning protocol\"), and \"undo that\" puts it back.",
         "Your API keys can be the same on all your PCs, locked with one password (Settings > Backup).",
         "Answers start sooner: your words are ready when you stop talking, and Claude's connection is open by then.",
+        "The main window is calmer. Small grey text is easier to read, the menu shrinks to icons beside an open task instead of "
+        "disappearing, and with Motion set to Still nothing slides or fades.",
     ]},
     {"version": "0.23.0", "date": "2027-01-01", "items": [
         "A command you sent on Telegram while the PC was off isn't run hours later. Jarvis tells you, and you can send it "
