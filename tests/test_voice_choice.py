@@ -20,13 +20,15 @@ class FakeService:
 
 
 @pytest.fixture
-def fake_services(monkeypatch):
+def fake_services(monkeypatch, tmp_path):
     """No real models: every service class the factories can build is a FakeService."""
     monkeypatch.setattr("voice.parakeet.ParakeetSTTService", FakeService)
     monkeypatch.setattr("pipecat.services.whisper.stt.WhisperSTTService", FakeService)
     monkeypatch.setattr("pipecat.services.moonshine.stt.MoonshineSTTService", FakeService)
     monkeypatch.setattr("pipecat.services.deepgram.stt.DeepgramSegmentedSTTService", FakeService)
     monkeypatch.setattr("pipecat.services.kokoro.tts.KokoroTTSService", FakeService)
+    monkeypatch.setattr("pipecat.services.kokoro.tts.KOKORO_CACHE_DIR", tmp_path)
+    monkeypatch.setattr("pipecat.services.kokoro.tts._download_file", lambda _url, path: path.write_text("model"))
     monkeypatch.setattr(speech, "PiperTTSService", FakeService)
 
 
