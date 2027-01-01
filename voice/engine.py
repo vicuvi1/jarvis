@@ -98,7 +98,7 @@ from voice.ducking import MusicDucker
 from voice.echo import EchoCancellingTransport, QuietAudio, answer_audio
 from voice.edge import HOST, EdgeVoice, LocalReplayFrame, Online, plan_speech
 from voice.errors import CLAUDE_UNREACHABLE, KEY_REJECTED, OFFLINE, ErrorCategory, describe_error  # noqa: F401
-from voice.live_words import show_words
+from voice.live_words import head_start, show_words
 from voice.my_voice import MyVoice
 from voice.name import says_name, without_name
 from voice.parakeet import ParakeetSTTService, load_parakeet, transcribe, transcribe_any
@@ -319,6 +319,7 @@ class VoiceEngine:
         self.chunking = "first_clause"
         self.warming: asyncio.Task | None = None
         self.live_words_task: asyncio.Task | None = None
+        self.stt = None
         self.language = "en"
         self.both = False
         self.hear: Callable | None = None  # Parakeet, when it is the chosen speech recognition
@@ -816,6 +817,7 @@ class VoiceEngine:
             asyncio.to_thread(make_tts, language, settings["tts"], voice_for(settings), online,
                               plan.online_only, self.chunking, room.knobs(settings, "local"), both),
         )
+        self.stt = stt
         if isinstance(stt, ParakeetSTTService):
             stt.on_nothing_heard = self._on_nothing_heard
         if hasattr(tts, "add_text_transformer"):
@@ -1117,15 +1119,18 @@ class VoiceEngine:
 
     def _show_live_words(self, dictate: bool):
         """The window (and the bubble while dictating) shows the words while they are said. They
-        are made on this PC and never kept, sent or acted on (voice/live_words.py)."""
+        are made on this PC and never kept or sent; only those of the last pause can become the
+        turn's words (voice/live_words.py)."""
         self._cancel_live_words()
         gate, turn = self.gate, self.inputs
-        if not getattr(gate, "hear", None) or not self.manager.app_settings.get("live_words"):
+        shown = self.manager.app_settings.get("live_words")
+        hear, paused = getattr(gate, "hear", None) if shown else None, head_start(gate, self.stt)
+        if not hear and not paused:
             return
         self.live_words_task = spawn(
-            show_words(gate.so_far, gate.hear,
+            show_words(gate.so_far, hear,
                        lambda: gate.held and self.gate is gate and self.inputs == turn,
-                       lambda text: self.on_event({"type": "hearing", "text": text, "dictate": dictate})),
+                       lambda text: shown and self.on_event({"type": "hearing", "text": text, "dictate": dictate}), paused),
             "live words")
 
     async def _hear_early(self):

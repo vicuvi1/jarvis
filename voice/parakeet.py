@@ -24,6 +24,8 @@ SURE = 0.45
 SHORTEST_DOUBT = 3
 SAMPLE_RATE = 16000
 MOST_THREADS = 8
+SILENCE_AFTER_SECS = 0.5  # Pipecat puts as much after every recording, so the last word isn't cut off
+STILL_QUIET_SECS = 0.05
 
 
 def thread_options():
@@ -91,11 +93,26 @@ def unsure_words(tokens: list[str], logprobs: list[float]) -> list[str]:
     return [word for word, logprob in clean if len(word) >= SHORTEST_DOUBT and logprob < math.log(SURE)]
 
 
+def nothing_more_said(early: np.ndarray, whole: np.ndarray) -> bool:
+    """The whole recording is the early one, which ended in a pause, and then only silence. The two may differ
+    in loudness: each has the gain that suits it."""
+    start, rest = whole[:len(early)].astype(np.float32), whole[len(early):].astype(np.float32)
+    before = early.astype(np.float32)
+    alike = np.linalg.norm(start) * np.linalg.norm(before) if len(start) == len(before) else 0
+    if not alike or np.dot(start, before) < 0.99 * alike:
+        return False
+    block = SAMPLE_RATE // 100
+    loudness = [np.sqrt(np.mean(part[: len(part) // block * block].reshape(-1, block) ** 2, axis=1)).max(initial=0)
+                for part in (rest, start[-int(STILL_QUIET_SECS * SAMPLE_RATE):], start)]
+    return loudness[0] <= max(1.5 * loudness[1], 0.01 * loudness[2])
+
+
 class ParakeetSTTService(SegmentedSTTService):
     """Transcribes each finished speech segment in one go with Parakeet.
     on_nothing_heard() is called when there were no words in it."""
 
     on_nothing_heard: Callable[[], None] | None = None
+    early: tuple[np.ndarray, asyncio.Task] | None = None  # see begin
 
     def __init__(self, multilingual: bool = False, **kwargs):
         super().__init__(settings=STTSettings(model=MULTILINGUAL if multilingual else MODEL,
@@ -113,9 +130,22 @@ class ParakeetSTTService(SegmentedSTTService):
     def can_generate_metrics(self) -> bool:
         return True
 
+    def words_of(self, samples: np.ndarray) -> asyncio.Task:
+        return asyncio.ensure_future(asyncio.to_thread(with_doubts, samples, self.model))
+
+    def begin(self, samples: np.ndarray) -> asyncio.Task:
+        """The user paused, maybe for good: begin with the words before the turn is over. The turn uses
+        them when nothing was said after this."""
+        silence = np.zeros(int(SILENCE_AFTER_SECS * SAMPLE_RATE), dtype=np.int16)
+        self.early = samples, self.words_of(np.concatenate([samples, silence]))
+        return self.early[1]
+
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame | None, None]:
         await self.start_processing_metrics()
-        text, unsure = await asyncio.to_thread(with_doubts, np.frombuffer(audio, dtype=np.int16), self.model)
+        samples = np.frombuffer(audio, dtype=np.int16)
+        early, self.early = self.early, None
+        words = early[1] if early and nothing_more_said(early[0], samples) else self.words_of(samples)
+        text, unsure = await words
         await self.stop_processing_metrics()
         if text:
             frame = TranscriptionFrame(

@@ -43,6 +43,7 @@ from pipecat.workers.runner import WorkerRunner
 from brain.confirm import is_backchannel, is_stop
 from core.approvals import new_id
 from core.loops import spawn
+from voice.live_words import head_start, show_words
 from voice.name import without_name
 from voice.wake_word import FOLLOW_UP_SECS, NORMAL_VAD, SAMPLE_RATE, WakeWordGate
 
@@ -233,6 +234,7 @@ class LiveCall:
         self.connection = socket or SmallWebRTCConnection(connection_timeout_secs=CONNECT_SECS)
         self.voice = PhoneVoice(self.voice_changed, SOCKET_RATE if socket else VOICE_RATE)
         self.gate: WakeWordGate | None = None
+        self.stt = None
         self.runner: WorkerRunner | None = None
         self.no_words: asyncio.TimerHandle | None = None
         self.asked = ""  # the request id of the question whose answer isn't complete
@@ -253,6 +255,7 @@ class LiveCall:
             self.gate.is_me = is_me
         self.gate.always_open = not self.by_name
         self.gate.on_speakers = True
+        self.stt = stt
         if hasattr(stt, "on_nothing_heard"):
             stt.on_nothing_heard = self.nothing_heard
         parts = [microphone, self.gate, stt, fix_words, CallWords(self.heard)]
@@ -318,6 +321,8 @@ class LiveCall:
         self.voice.paused = True
         self.stop_waiting()
         self.show("hearing")
+        if paused := head_start(self.gate, self.stt):
+            spawn(show_words(self.gate.so_far, None, lambda: self.gate.held, lambda _: None, paused), "the words of a call")
 
     def user_stopped(self, had_speech: bool):
         if not had_speech:
