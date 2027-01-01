@@ -21,6 +21,7 @@ import kotlin.random.Random
 private const val LOOK_EVERY_MS = 15 * 60000L
 private const val STEADY_MS = 60000L // a connection that held this long was a good one: the next wait is short again
 private const val A_MOMENT_MS = 10000L
+private const val PAGE_MS = 1500L // how long the open page has to say that it rings itself
 
 /**
  * Jarvis can call this phone, and its notes arrive, while the app is closed. A browser has its maker's push
@@ -30,6 +31,9 @@ private const val A_MOMENT_MS = 10000L
  * It starts with the page (Bridge.kt, "ring"), after a restart of the phone and after an update. Android may
  * put the phone to sleep: a word from the PC wakes it, and every quarter of an hour it looks whether the
  * connection still lives.
+ *
+ * While the page is on the screen it rings itself. This service rings unless the page says so: a page can look
+ * open and still be behind the lock already, and then nobody would ring.
  */
 class RingService : Service() {
 
@@ -37,7 +41,7 @@ class RingService : Service() {
         const val LOOK = "app.jarvis.phone.LOOK"
         private const val DECLINE = "app.jarvis.phone.DECLINE"
 
-        /** The call that rings now; null when none does. */
+        /** The call this service rings for now; null when it doesn't. */
         var ringing: FromInbox.Ring? = null
             private set
 
@@ -47,8 +51,8 @@ class RingService : Service() {
         /** Lets the app's window show over the lock screen: needed before it is opened there, or Android keeps it behind. */
         var overTheLock: (() -> Unit)? = null
 
-        /** Whether the page is on the screen and rings itself (ring.js); null without a window. */
-        var pageRings: (() -> Boolean)? = null
+        /** Whether the page is on the screen and will probably ring itself (ring.js); null without a window. */
+        var pageIsOpen: (() -> Boolean)? = null
 
         private var now: RingService? = null
 
@@ -76,6 +80,9 @@ class RingService : Service() {
 
         /** The user answered, here or in the page: quiet at once, before the PC says so. */
         fun silence() = now?.stopRinging()
+
+        /** The page rings for this call; "" when it no longer does. */
+        fun pageRings(id: String) = now?.byPage(id)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -87,6 +94,10 @@ class RingService : Service() {
     private var openedAt = 0L
     private var tries = 0
     private var network: Network? = null
+    private var call: FromInbox.Ring? = null // Jarvis calls now: this service or the page rings for it
+    private var rungByPage = ""
+    private var done = "" // the call that is over or taken: its ring may still arrive once more
+    private val ringNow = Runnable { ringHere() }
     private val again = Runnable { connect() }
     private val late = Runnable { stopRinging() }
 
@@ -159,7 +170,7 @@ class RingService : Service() {
         awake.acquire(A_MOMENT_MS)
         when (message) {
             is FromInbox.Ring -> ring(message)
-            is FromInbox.Over -> if (message.id == ringing?.id) stopRinging()
+            is FromInbox.Over -> if (message.id == call?.id) stopRinging()
             is FromInbox.Notice -> {
                 notices.note(message)
                 if (message.id > 0) kept.lastNote = message.id
@@ -172,17 +183,41 @@ class RingService : Service() {
         }
     }
 
-    private fun ring(call: FromInbox.Ring) {
-        if (pageRings?.invoke() == true || ringing?.id == call.id) return
-        ringing = call
-        awake.acquire(call.secs * 1000L)
-        notices.ring(call)
+    private fun ring(calls: FromInbox.Ring) {
+        if (calls.id == call?.id || calls.id == done) return
+        call = calls
+        awake.acquire(calls.secs * 1000L)
         main.removeCallbacks(late)
-        main.postDelayed(late, call.secs * 1000L) // the PC says when it is over; without a network it never does
+        main.postDelayed(late, calls.secs * 1000L) // the PC says when it is over; without a network it never does
+        when {
+            rungByPage == calls.id -> Unit
+            pageIsOpen?.invoke() == true -> main.postDelayed(ringNow, PAGE_MS)
+            else -> ringHere()
+        }
+    }
+
+    private fun ringHere() {
+        main.removeCallbacks(ringNow)
+        ringing = call?.takeIf { it.id != ringing?.id } ?: return
+        ringing?.let(notices::ring)
+    }
+
+    private fun byPage(id: String) {
+        rungByPage = id
+        if (id.isEmpty()) return ringHere()
+        main.removeCallbacks(ringNow)
+        if (ringing?.id == id) quiet()
     }
 
     private fun stopRinging() {
         main.removeCallbacks(late)
+        main.removeCallbacks(ringNow)
+        done = call?.id ?: done
+        call = null
+        quiet()
+    }
+
+    private fun quiet() {
         ringing = null
         notices.silence()
         onSilence?.invoke()

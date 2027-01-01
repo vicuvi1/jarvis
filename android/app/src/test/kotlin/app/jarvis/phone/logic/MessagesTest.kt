@@ -23,6 +23,8 @@ class MessagesTest {
             JSONObject(ToPage.version("0.10.0")).getJSONArray("can").let { can -> (0 until can.length()).map(can::getString) })
         assertEquals(FromPage.Ring(true, true, TOKEN), readFromPage("""{"do":"ring","on":true,"ask":true,"token":"$TOKEN"}"""))
         assertEquals(FromPage.Ring(false, false, TOKEN), readFromPage("""{"do":"ring","on":false,"token":"$TOKEN"}"""))
+        assertEquals(FromPage.Rings("q1W2e3R4t5Y6u7I8o9P0aA"), readFromPage("""{"do":"rings","id":"q1W2e3R4t5Y6u7I8o9P0aA"}"""))
+        assertEquals(FromPage.Rings(""), readFromPage("""{"do":"rings","id":""}"""))
         assertEquals(FromPage.Done, readFromPage("""{"do":"done"}"""))
         assertEquals(FromPage.Quiet, readFromPage("""{"do":"quiet"}"""))
         assertEquals(FromPage.Close, readFromPage("""{"do":"close"}"""))
@@ -39,7 +41,7 @@ class MessagesTest {
         for (wrong in listOf(
             "", "hello", "[]", "{}", """{"do":"run","what":"rm"}""", """{"do":"look"}""", """{"do":"look","dark":"yes"}""",
             """{"do":"open","byName":true}""", """{"do":"open","token":""}""", """{"do":"open","token":"short"}""",
-            """{"do":"open","token":"${TOKEN}\r\nHost: evil"}""", """{"do":"open","token":"$TOKEN $TOKEN"}""",
+            """{"do":"rings"}""", """{"do":"rings","id":"a b"}""", """{"do":"open","token":"${TOKEN}\r\nHost: evil"}""", """{"do":"open","token":"$TOKEN $TOKEN"}""",
             """{"do":"save","id":"../../etc/passwd","name":"x","token":"$TOKEN"}""", """{"do":"save","id":"0123456789ABCDEF","name":"x","token":"$TOKEN"}""",
             """{"do":"save","id":"0123456789abcdef","token":"$TOKEN"}""", """{"do":"look","dark":true,"pad":"${"x".repeat(100_000)}"}""",
         )) assertNull(wrong.take(60), readFromPage(wrong))

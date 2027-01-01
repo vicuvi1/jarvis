@@ -44,6 +44,7 @@ to "version", `appCan` in `in-app.js`).
 | The page asks where the service is when it comes back ("session") | — | never asked; the "ended" message still ends it while the page is alive | yes: "Stop" in the notification also counts for a page that slept |
 | "Open settings" after a refused microphone ("settings") | not shown | not shown | shown |
 | A wait before calling again | fixed steps | fixed steps | the same steps, each up to a fifth shorter or longer |
+| The page says that it rings for a call of Jarvis itself ("rings"); else the app rings | — | never rings | yes, also when the page looks open but the phone was just locked |
 | An ended session comes back on a late "connected" | — | not through the service (it drops its session first) | never, also by the rule itself (`Session.after`) |
 
 Stop wins over everything, then a phone call, then a dropped line (the list is at `Session.after`).

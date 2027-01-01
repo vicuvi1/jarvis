@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
         val ring = goodRing(intent.getStringExtra(RING)).takeIf { savedInstanceState == null }
         overTheLock(ring != null)
         RingService.overTheLock = { overTheLock(true) }
-        RingService.pageRings = { inFront && shown && !failed }
+        RingService.pageIsOpen = { inFront && shown && !failed }
         if (ring == null) load(intent.getStringExtra(PAIRING_CODE)) else answer(ring)
     }
 
@@ -160,7 +160,8 @@ class MainActivity : ComponentActivity() {
             LineService.toPage = null
             AppUpdate.toPage = null
             RingService.overTheLock = null
-            RingService.pageRings = null
+            RingService.pageIsOpen = null
+            RingService.pageRings("")
             main.removeCallbacksAndMessages(null)
             if (LineService.now?.session?.byName == false) LineService.now?.end() // a call ends with its window
             (page.parent as ViewGroup).removeView(page)
@@ -352,6 +353,7 @@ class MainActivity : ComponentActivity() {
         shown = true
         when (asked) {
             is FromPage.Ring -> waitForCalls(asked)
+            is FromPage.Rings -> RingService.pageRings(asked.id)
             FromPage.Done -> overTheLock(false)
             is FromPage.Look -> {
                 kept.dark = asked.dark

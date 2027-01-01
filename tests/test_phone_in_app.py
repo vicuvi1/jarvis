@@ -437,7 +437,15 @@ async def test_behind_another_app_only_the_phone_itself_rings(companion, app):  
         ring = "showRing({ type: 'ring', id: 'a', words: '', secs: 45 })"
         page.evaluate("appRings = true; Object.defineProperty(document, 'hidden', { value: true, configurable: true })")
         page.evaluate(ring)
-        assert not page.evaluate("Boolean(ringing)")
+        assert not page.evaluate("Boolean(ringing)") and "rings" not in page.evaluate(DID), "then the app rings"
+
+        page.evaluate("Object.defineProperty(document, 'hidden', { value: false, configurable: true })")
+        page.evaluate(ring)
+        assert page.evaluate("ringing.id") == "a" and page.evaluate("told.at(-1)") == {"do": "rings", "id": "a"}
+        page.evaluate("Object.defineProperty(document, 'hidden', { value: true }); document.dispatchEvent(new Event('visibilitychange'))")
+        assert not page.evaluate("Boolean(ringing)") and page.evaluate("told.at(-1)") == {"do": "rings", "id": ""}, "locked while it rings"
+        assert companion.ringer.last is None, "that is no no"
+
         page.evaluate("appRings = false")  # without the app's notifications the page is all there is
         page.evaluate(ring)
         assert page.evaluate("ringing.id") == "a"

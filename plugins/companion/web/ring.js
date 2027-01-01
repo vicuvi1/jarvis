@@ -1,6 +1,6 @@
 /* Jarvis calls this phone ("call me", or a call planned for later). While the page is open it rings here:
    the incoming call's screen, a ring tone and the phone's buzz. Behind a closed page a notification rings
-   (sw.js), or the Android app. Taking the call starts an ordinary one (startCall in call.js), in which
+   (sw.js), or the Android app: that one rings whenever this page didn't tell it that it rings itself. Taking the call starts an ordinary one (startCall in call.js), in which
    Jarvis says first why it calls. The PC's side is plugins/companion/ring.py. */
 
 const BUZZ = [700, 400, 700, 1400]; // on, off, on, off: one ring
@@ -12,6 +12,7 @@ let taken = ""; // the call this phone took last: its ring may still arrive once
 function showRing({ id, words, secs }) {
   if (ringing?.id === id || taken === id) return;
   if (appRings && document.hidden) return; // behind another app or the lock the Android app rings
+  if (appRings) tellApp({ do: "rings", id });
   if (call.on && !call.byName) { // you are talking with Jarvis already: it stays in the chat as a note
     toast(words || "Jarvis wants to talk to you.", false, ALERT_MS);
     return post("/api/ring/decline", { id, busy: true }).catch(() => {});
@@ -29,6 +30,13 @@ function stopRinging() {
   ringing = null; // first: closing the screen then isn't a "no"
   closeLayer($("ring-screen"));
 }
+
+/* This page went behind another app or the lock while it rings: from here on the Android app does. */
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden || !ringing || !appRings) return;
+  stopRinging();
+  tellApp({ do: "rings", id: "" });
+});
 
 /* Answered or declined, here or on another device, or nobody took it. */
 function ringOver(id) {

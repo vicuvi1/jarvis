@@ -23,6 +23,8 @@ sealed interface FromPage {
     data class Open(val byName: Boolean, val token: String, val n: Int = 0) : FromPage
     /** Wait for calls and notes, or stop that. ask: with Android's question when notifications aren't allowed. */
     data class Ring(val on: Boolean, val ask: Boolean, val token: String) : FromPage
+    /** The page rings for this call of Jarvis itself; "" when it went behind another app or the lock and no longer does. */
+    data class Rings(val id: String) : FromPage
     /** A call that Jarvis began is over: the app needn't stay over the lock screen. */
     data object Done : FromPage
     data object Session : FromPage
@@ -50,6 +52,7 @@ fun readFromPage(text: String): FromPage? {
             "listens" -> FromPage.Listens
             "open" -> FromPage.Open(message.optBoolean("byName"), token(message), message.optInt("n").coerceAtLeast(0))
             "ring" -> FromPage.Ring(message.getBoolean("on"), message.optBoolean("ask"), token(message))
+            "rings" -> FromPage.Rings(message.getString("id").let { if (it.isEmpty()) it else ringId(message) })
             "done" -> FromPage.Done
             "session" -> FromPage.Session
             "settings" -> FromPage.AppSettings

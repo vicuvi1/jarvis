@@ -140,6 +140,10 @@ class Android:
         notes = await self.shell(f"dumpsys notification --noredact | grep -A12 'pkg={APP}' | head -60")
         raise AssertionError(f"{name} isn't in front: {await self.in_front()}\n{notes}\n{await self.log()}")
 
+    async def calls_shown(self) -> bool:
+        """Is there a notification of a call now?"""
+        return "channel=calls" in (await self.shell("dumpsys notification --noredact")).split("Notification List:")[-1].split("mArchive")[0]
+
     async def log(self) -> str:
         return await self.shell("logcat -d -t 400 | grep -iE 'jarvis|AndroidRuntime' | tail -40")
 
@@ -271,8 +275,7 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         phone.check("RingActivity" not in await phone.in_front(), "the call takes the whole screen of a phone in use")
         companion.ringer.decline(companion.ringer.now.id)
         await asyncio.sleep(2)
-        left = (await phone.shell("dumpsys notification --noredact")).split("Notification List:")[-1].split("mArchive")[0]
-        phone.check("channel=calls" not in left, "the call goes on ringing after it was declined")
+        phone.check(not await phone.calls_shown(), "the call goes on ringing after it was declined")
 
         # The other way round: the user calls Jarvis
         before = len(calls)
@@ -287,6 +290,23 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         phone.check(not (out := await phone.page(STICKS_OUT)), f"sticks out in the user's own call: {out}")
         await phone.page("document.getElementById('hang-up').click()")
         await until(lambda: calls[-1].over.is_set(), 20)
+
+        # While the page is open it rings itself, and when it goes behind another app the phone goes on
+        assert (await companion.ringer.ring("Dinner?"))[0]
+        await phone.page_until("ringing ? 'yes' : ''", 10)
+        await asyncio.sleep(3)
+        phone.check(not await phone.calls_shown(), "the page and the phone ring at the same time")
+        await phone.shell("input keyevent HOME")
+        for _ in range(10):
+            if goes_on := await phone.calls_shown():
+                break
+            await asyncio.sleep(1)
+        phone.check(goes_on, "nobody rings after the page went behind another app")
+        companion.ringer.decline(companion.ringer.now.id)
+        await phone.shell(f"am start -n {APP}/app.jarvis.phone.MainActivity")
+        await phone.until_front("MainActivity")
+        await phone.page_until("!document.hidden && !ringing ? 'yes' : ''")
+
         style = "(css) => { let node = document.getElementById('try') || document.head.appendChild(Object.assign(document.createElement('style'), { id: 'try' })); node.textContent = css; }"
         tries = {
             "a-plain": LOOKS["chat"],
