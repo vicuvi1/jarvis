@@ -328,20 +328,19 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.page("history.back()")
         await asyncio.sleep(1)
         await phone.page("setLook('theme', 'light'); document.head.insertAdjacentHTML('beforeend', '<style id=probe></style>')")
-        for name, css in {"base": "", "chat-opaque": "#chat{background:var(--bg)}", "app-opaque": "#app{background:var(--bg)}",
-                          "dock-layer": "#dock{will-change:transform}", "chat-layer": "#chat{will-change:transform}",
-                          "no-clip": "#chat{overscroll-behavior:auto;scroll-padding:0}", "block": "#chat{display:block}",
-                          "base-again": ""}.items():
-            await phone.page(f"document.getElementById('probe').textContent = {css!r}; addMessage('jarvis', 'This is {name}.')")
+        for name, css in {"base": "", "chat-opaque": "#chat{background:var(--bg)}", "base2": "", "app-opaque": "#app{background:var(--bg)}",
+                          "base3": "", "dock-layer": "#dock{will-change:transform}", "chat-layer": "#chat{will-change:transform}",
+                          "fill": "#chat::after{content:'';flex:1 0 auto;background:var(--bg)}"}.items():
+            await phone.page(f"document.getElementById('probe').textContent = {css!r}")
             await asyncio.sleep(1.5)
             await phone.picture("strip-" + name)
 
-        # The phone starts again: it waits for calls without the app having been opened
-        await phone.shell(f"am kill {APP}")
-        await phone.shell(f"am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n {APP}/app.jarvis.phone.BootReceiver")
-        await until(lambda: companion.app_lines, 30)
+        # The app is updated, and Android closes it for that: it waits for calls without having been opened
+        before_the_update = set(companion.app_lines)
+        assert "Success" in await phone.adb("install", "-r", "-g", APK)
+        await until(lambda: set(companion.app_lines) - before_the_update, 60)
         assert (await companion.ringer.ring("Dinner?"))[0]
-        phone.check(await phone.rings(), "nobody rings after the phone started again")
+        phone.check(await phone.rings(), "nobody rings after an update")
         companion.ringer.decline(companion.ringer.now.id)
         assert not phone.wrong, "\n".join(phone.wrong)
     except BaseException:
