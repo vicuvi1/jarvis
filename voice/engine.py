@@ -1080,6 +1080,11 @@ class VoiceEngine:
         if voice := tts.voice_for("", text):
             voice.prepare()
 
+    def _prepare_brain(self):
+        """Open the connection to Claude while the user talks (another provider has no such step)."""
+        if prepare := getattr(self.brain and self.brain.llm, "prepare", None):
+            prepare()
+
     def _close_audio(self):
         """PortAudio lists the devices once, when it starts. Ended here, the next start sees a
         microphone that was plugged in since. Never while a stream is still open."""
@@ -1452,6 +1457,7 @@ class VoiceEngine:
             self._remote_waits()
             # An instant answer comes right after the words: too late to connect only then.
             self._prepare_voice()
+            self._prepare_brain()
         self._note_unsaid()
         self.interrupted_speech = self.speaking and not dictate
         if self.speaking:
@@ -2314,6 +2320,7 @@ class VoiceEngine:
                 await asyncio.to_thread(load_parakeet)
             socket = SocketLine(*event["socket"]) if event.get("socket") else None
             call = LiveCall(event["ask"], partial(self._cut_call, event["device"]), by_name, socket)
+            call.on_talking = self._prepare_brain
             stt, turn_model = await asyncio.gather(
                 asyncio.to_thread(make_stt, settings["stt"], http, self.language, self.both, self._stt_words()),
                 asyncio.to_thread(load_turn_model))

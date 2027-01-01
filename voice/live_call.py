@@ -237,6 +237,7 @@ class LiveCall:
         self.stt = None
         self.runner: WorkerRunner | None = None
         self.no_words: asyncio.TimerHandle | None = None
+        self.on_talking: Callable[[], None] = lambda: None  # the connection to Claude opens
         self.asked = ""  # the request id of the question whose answer isn't complete
         self.said_before = ""
         self.state = ""
@@ -321,6 +322,7 @@ class LiveCall:
         self.voice.paused = True
         self.stop_waiting()
         self.show("hearing")
+        self.on_talking()
         if paused := head_start(self.gate, self.stt):
             spawn(show_words(self.gate.so_far, None, lambda: self.gate.held, lambda _: None, paused), "the words of a call")
 

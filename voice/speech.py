@@ -6,10 +6,14 @@ Jarvis speaks with Piper (like Moonshine for speech recognition).
 """
 import asyncio
 import re
+import time
 from collections.abc import Callable
 from contextlib import aclosing
 from pathlib import Path
 
+import anthropic
+import httpx2
+from loguru import logger
 from pipecat.metrics.metrics import LLMTokenUsage
 from pipecat.services.anthropic.llm import AnthropicLLMService
 from pipecat.services.openai.llm import OpenAILLMService
@@ -25,6 +29,7 @@ from brain.prompts import (
     VOICE_SYSTEM_PROMPT,  # noqa: F401
     voice_prompt,
 )
+from core.loops import spawn
 from core.paths import DATA_DIR
 from core.providers import api_key
 from core.writing import Writing
@@ -588,6 +593,11 @@ async def pronounce_english(text: str, text_type: str) -> str:
 NO_THINKING = {"type": "disabled"}
 THINKING = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
 BETA_HEADER = "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01"
+# The connection to Claude: how long it is kept without a question, for how long after its last use it
+# surely still works, and how long opening it may take.
+KEEP_LINE_SECS = 300
+LINE_SURE_SECS = 60
+OPEN_LINE_SECS = 5
 
 
 def thinking_extra(enabled: bool) -> dict:
@@ -611,9 +621,26 @@ class CountingLLM(CountsUsage, AnthropicLLMService):
     """The Claude service with usage counting. on_writing hears what Claude is writing in a long tool call."""
 
     on_writing: Callable[[dict | None], None] | None = None
+    opening: asyncio.Task | None = None
+    used_at = float("-inf")
+
+    def prepare(self):
+        """Open the connection to Claude while the user still talks, so the question doesn't wait for it."""
+        opening = self.opening and not self.opening.done()
+        if not opening and time.monotonic() - self.used_at > LINE_SURE_SECS:
+            self.opening = spawn(self._open_line(), "the connection to Claude")
+
+    async def _open_line(self):
+        """Looks the model up: free, and nothing of the user goes along."""
+        try:
+            await self._client.models.retrieve(LLM_MODEL, timeout=OPEN_LINE_SECS)
+            self.used_at = time.monotonic()
+        except Exception as error:  # noqa: BLE001 - the question itself says what is wrong
+            logger.debug(f"No connection to Claude ahead of time ({type(error).__name__})")
 
     async def _create_message_stream(self, api_call, params):
         answer = await super()._create_message_stream(api_call, params)
+        self.used_at = time.monotonic()
         return self.watched(answer) if self.on_writing else answer
 
     async def watched(self, answer):
@@ -642,9 +669,17 @@ def make_other_llm(provider: dict, language: str = "en", both: bool = False) -> 
     )
 
 
+def claude_line(key: str) -> anthropic.AsyncAnthropic:
+    """A client that keeps its connection between two questions. The library alone closes it after
+    5 quiet seconds, and then each question opens a new one first."""
+    limits = httpx2.Limits(max_connections=20, max_keepalive_connections=5, keepalive_expiry=KEEP_LINE_SECS)
+    return anthropic.AsyncAnthropic(api_key=key, http_client=anthropic.DefaultAsyncHttpxClient(limits=limits))
+
+
 def make_llm(api_key: str, language: str = "en", both: bool = False) -> CountingLLM:
     return CountingLLM(
         api_key=api_key,
+        client=claude_line(api_key),
         settings=AnthropicLLMService.Settings(
             model=LLM_MODEL,
             system_instruction=voice_prompt(language, both),
