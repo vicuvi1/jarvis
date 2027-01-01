@@ -119,6 +119,8 @@ class MainActivity : ComponentActivity() {
         AppUpdate.toPage = bridge::tell
         Notices(this).dropOffer()
         val ring = goodRing(intent.getStringExtra(RING)).takeIf { savedInstanceState == null }
+        overTheLock(ring != null)
+        RingService.overTheLock = { overTheLock(true) }
         if (ring == null) load(intent.getStringExtra(PAIRING_CODE)) else answer(ring)
     }
 
@@ -155,6 +157,7 @@ class MainActivity : ComponentActivity() {
         if (::page.isInitialized) {
             LineService.toPage = null
             AppUpdate.toPage = null
+            RingService.overTheLock = null
             main.removeCallbacksAndMessages(null)
             if (LineService.now?.session?.byName == false) LineService.now?.end() // a call ends with its window
             (page.parent as ViewGroup).removeView(page)

@@ -34,6 +34,7 @@ class RingActivity : ComponentActivity() {
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         findViewById<TextView>(R.id.ring_words).text = if (locked) "" else call.words
         findViewById<View>(R.id.ring_answer).setOnClickListener {
+            RingService.overTheLock?.invoke()
             startActivity(MainActivity.answerIntent(this, call.id))
             finish()
         }

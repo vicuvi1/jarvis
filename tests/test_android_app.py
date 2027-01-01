@@ -1,0 +1,227 @@
+"""The real Android app on an emulator with the screen of a Galaxy S23 Ultra, against the real companion server:
+pairing, Jarvis calling the locked phone, answering there, the live line, notes, and what is shown.
+
+Only where adb and the built app are (.github/workflows/android.yml): ANDROID_APK=<the apk> and
+ANDROID_PICTURES=<folder>. Everywhere else it is skipped."""
+import asyncio
+import json
+import os
+import re
+from io import BytesIO
+from pathlib import Path
+from xml.etree import ElementTree
+
+import aiohttp
+import pytest
+from PIL import Image
+from pipecat.frames.frames import TTSAudioRawFrame
+
+from tests.test_companion import companion  # noqa: F401
+from tests.test_first_plugins import jarvis  # noqa: F401
+from tests.test_live_call import TONE, DoneAtOnce, Hears, LoudnessVad, all_hung_up, until
+from tests.test_phone_app import app  # noqa: F401
+from voice.live_call import LiveCall, SocketLine
+
+APK = os.environ.get("ANDROID_APK", "")
+APP = "app.jarvis.phone.debug"
+PICTURES = Path(os.environ.get("ANDROID_PICTURES", "."))
+pytestmark = pytest.mark.skipif(not APK, reason="needs an Android emulator")
+
+
+class Android:
+    """The phone, through adb: what is on its screen, a finger, and the page inside the app."""
+
+    def __init__(self):
+        self.shots = 0
+
+    async def adb(self, *args, raw=False):
+        process = await asyncio.create_subprocess_exec("adb", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        out, _ = await asyncio.wait_for(process.communicate(), 90)
+        return out if raw else out.decode("utf-8", "replace")
+
+    async def shell(self, command: str) -> str:
+        return await self.adb("shell", command)
+
+    async def picture(self, name: str):
+        self.shots += 1
+        shown = Image.open(BytesIO(await self.adb("exec-out", "screencap", "-p", raw=True))).convert("RGB")
+        shown.resize((shown.width // 2, shown.height // 2)).save(PICTURES / f"{self.shots:02d}-{name}.jpg", quality=70)
+
+    async def nodes(self) -> list[tuple[str, int, int]]:
+        """Every text on the screen with the middle of its place."""
+        await self.shell("uiautomator dump /sdcard/window.xml")
+        try:
+            tree = ElementTree.fromstring(await self.shell("cat /sdcard/window.xml"))
+        except ElementTree.ParseError:
+            return []
+        found = []
+        for node in tree.iter("node"):
+            left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "0 0 0 0")))
+            for words in {node.get("text"), node.get("content-desc")} - {"", None}:
+                found.append((words, (left + right) // 2, (top + bottom) // 2))
+        return found
+
+    async def sees(self, words: str, seconds=30) -> tuple[int, int]:
+        for _ in range(seconds):
+            shown = await self.nodes()
+            if place := next(((x, y) for text, x, y in shown if text == words), None):
+                return place
+            await asyncio.sleep(1)
+        await self.picture("missing")
+        raise AssertionError(f"“{words}” isn't on the screen, but: {[text for text, *_ in shown]}")
+
+    async def tap(self, words: str):
+        x, y = await self.sees(words)
+        await self.shell(f"input tap {x} {y}")
+
+    async def page(self, script: str):
+        """Runs a script in the page inside the app (the debug build allows it)."""
+        pid = (await self.shell(f"pidof {APP}")).strip()
+        await self.adb("forward", "tcp:9333", f"localabstract:webview_devtools_remote_{pid}")
+        async with aiohttp.ClientSession() as session:
+            async with session.get("http://127.0.0.1:9333/json") as tabs:
+                address = json.loads(await tabs.text())[0]["webSocketDebuggerUrl"]
+            async with session.ws_connect(address) as ws:
+                await ws.send_json({"id": 1, "method": "Runtime.evaluate",
+                                    "params": {"expression": script, "awaitPromise": True, "returnByValue": True, "userGesture": True}})
+                while (answer := await ws.receive_json(timeout=20)).get("id") != 1:
+                    pass
+        assert "exceptionDetails" not in answer["result"], answer["result"]
+        return answer["result"]["result"].get("value")
+
+    async def page_until(self, script: str, seconds=30):
+        for _ in range(seconds * 2):
+            try:
+                if value := await self.page(script):
+                    return value
+            except (aiohttp.ClientError, IndexError, AssertionError, TimeoutError):
+                pass  # the page is still loading
+            await asyncio.sleep(0.5)
+        await self.picture("missing")
+        raise AssertionError(f"never true in the page: {script}")
+
+    async def in_front(self) -> str:
+        return (await self.shell("dumpsys activity activities | grep -m1 topResumedActivity")).strip()
+
+    async def until_front(self, name: str, seconds=20):
+        for _ in range(seconds * 2):
+            if name in await self.in_front():
+                return
+            await asyncio.sleep(0.5)
+        await self.picture("missing")
+        notes = await self.shell(f"dumpsys notification --noredact | grep -A12 'pkg={APP}' | head -60")
+        log = await self.shell("logcat -d -t 400 | grep -iE 'jarvis|AndroidRuntime' | tail -40")
+        raise AssertionError(f"{name} isn't in front: {await self.in_front()}\n{notes}\n{log}")
+
+
+STICKS_OUT = """[...document.querySelectorAll("body *")].filter((one) => one.checkVisibility() &&
+    (one.getBoundingClientRect().right > innerWidth + 1 || one.getBoundingClientRect().left < -1) &&
+    !one.closest("svg, .sheet, #drawer")).map((one) => one.id || one.className).slice(0, 5)"""
+
+
+async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion, app, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("voice.wake_word.SileroVADAnalyzer", LoudnessVad)
+    Hears.lines = ["What time is it?"] * 9
+    calls, running, first_words = [], [], []
+
+    async def take(event):
+        async def cut():
+            pass
+
+        call = LiveCall(event["ask"], cut, socket=SocketLine(*event["socket"]) if "socket" in event else None)
+        answer = await call.start(event.get("offer"), Hears(), DoneAtOnce())
+        event["answer" if "offer" in event else "call"] = answer or call
+        calls.append(call)
+        running.append(asyncio.create_task(call.run()))
+        first_words.append(event["first_words"]() if callable(event.get("first_words")) else "")
+        call.play(TTSAudioRawFrame(TONE, 24000, 1))
+
+    companion.manager.bus.subscribe("live_call", take)
+    phone, port = Android(), companion.client.port
+    companion.hosts = {f"127.0.0.1:{port}"}
+    try:
+        await phone.adb("reverse", f"tcp:{port}", f"tcp:{port}")
+        assert "Success" in await phone.adb("install", "-r", "-g", APK)
+        await phone.shell(f"dumpsys deviceidle whitelist +{APP}")
+        await phone.shell(f"am start -n {APP}/app.jarvis.phone.MainActivity")
+        await phone.until_front("SetupActivity")
+        await phone.picture("setup")
+        field = next(((x, y) for text, x, y in await phone.nodes() if ".ts.net" in text), None)
+        assert field, "the field for the address"
+        await phone.shell(f"input tap {field[0]} {field[1]}")
+        await phone.shell(f"input text http://127.0.0.1:{port}")
+        await phone.shell("input keyevent 66")
+        await phone.until_front("MainActivity")
+        await phone.page_until("document.readyState === 'complete' && typeof token !== 'undefined'")
+        await asyncio.sleep(1)
+        await phone.picture("pairing")
+        await phone.page(f"""localStorage.setItem("jarvis-token", "{companion.devices.pair(companion.devices.new_code(), "1234", "S23")}"); location.reload()""")
+        await phone.page_until("!document.getElementById('let-ring').hidden")
+        assert await phone.page(STICKS_OUT) == []
+        await phone.picture("start")
+        await phone.page("document.getElementById('let-ring-yes').click()")
+        await until(lambda: companion.app_lines, 20)
+        await phone.picture("allowed")
+
+        # Closed and locked: the call comes over the lock screen, and doesn't say there what it is about
+        await phone.shell("locksettings set-pin 1234")
+        await phone.shell("input keyevent HOME")
+        await phone.shell("input keyevent SLEEP")
+        await until(lambda: not companion.listeners, 30)
+        rings, _ = await companion.ringer.ring("The laundry is done.")
+        assert rings
+        await phone.until_front("RingActivity")
+        await asyncio.sleep(1)
+        await phone.picture("rings-locked")
+        assert "The laundry is done." not in [text for text, *_ in await phone.nodes()]
+        await phone.tap("Answer")
+        await until(lambda: companion.ringer.last and companion.ringer.last.state == "answered", 20)
+        await phone.until_front("MainActivity")
+        await until(lambda: calls and calls[-1].joined.is_set(), 40)
+        await phone.page_until("call.on && !document.getElementById('call-screen').hidden && call.live ? 'yes' : ''")
+        await asyncio.sleep(2)
+        await phone.picture("call-over-the-lock")
+        print("joined over", "the socket" if calls[-1].connection.__class__ is SocketLine else "the direct line")
+        assert await phone.page(STICKS_OUT) == []
+        await phone.page("document.getElementById('hang-up').click()")
+        await until(lambda: calls[-1].over.is_set(), 20)
+        await asyncio.sleep(2)
+        await phone.picture("locked-again")
+        assert await phone.page_until("document.hidden"), "the app isn't left open over the lock screen"
+
+        # Declined in the notification's own screen, and a note while the app is closed
+        await phone.shell("input keyevent SLEEP")
+        await until(lambda: not companion.listeners, 30)
+        assert (await companion.ringer.ring("Dinner?"))[0]
+        await phone.until_front("RingActivity")
+        await phone.tap("Decline")
+        await until(lambda: companion.ringer.last.state == "declined", 20)
+        assert await companion.notify("Your timer is over.") == 1
+        await phone.shell("input keyevent WAKEUP")
+        await phone.shell("wm dismiss-keyguard")
+        await phone.shell("input text 1234")
+        await phone.shell("input keyevent 66")
+        await asyncio.sleep(2)
+        await phone.shell("cmd statusbar expand-notifications")
+        await asyncio.sleep(2)
+        await phone.picture("notes")
+        assert "Your timer is over." in " ".join(text for text, *_ in await phone.nodes())
+        await phone.shell("cmd statusbar collapse")
+
+        # In use: the call is a banner on top, and the phone's own ringtone plays
+        assert (await companion.ringer.ring("Dinner?"))[0]
+        await asyncio.sleep(3)
+        await phone.picture("rings-in-use")
+        shown = await phone.shell("dumpsys notification --noredact")
+        assert "CallStyle" in shown and "channel=calls" in shown
+        companion.ringer.decline(companion.ringer.now.id)
+        await asyncio.sleep(2)
+        assert "channel=calls" not in (await phone.shell("dumpsys notification --noredact")).split("Notification List:")[-1].split("mArchive")[0]
+
+        # The phone starts again: it waits for calls without the app having been opened
+        await phone.shell(f"am kill {APP}")
+        await phone.shell(f"am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n {APP}/app.jarvis.phone.BootReceiver")
+        await until(lambda: companion.app_lines, 30)
+    finally:
+        (PICTURES / "log.txt").write_text(await phone.shell("logcat -d -t 3000 | grep -iE 'jarvis|AndroidRuntime|chromium' | tail -300"))
+        await all_hung_up(calls, running)

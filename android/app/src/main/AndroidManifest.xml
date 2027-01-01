@@ -47,11 +47,13 @@
         <!-- The page's window tells Google nothing about how it is used -->
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
 
+        <!-- showWhenLocked: only for a call that was answered over the lock screen; the window takes it back at once otherwise -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:exported="true"
             android:launchMode="singleTask"
+            android:showWhenLocked="true"
             android:theme="@style/Jarvis.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

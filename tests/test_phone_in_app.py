@@ -15,7 +15,8 @@ from tests.test_phone_page import FAKE_MICROPHONE, GALAXY, Phone, use
 THE_APP = """() => {
   window.told = [];
   window.microphones = 0;
-  window.theApp = { allowsMicrophone: true, refuses: null, connects: true, version: "0.9.8" };
+  window.theApp = { allowsMicrophone: true, refuses: null, connects: true, version: "0.9.8", can: [], allowsNotices: true,
+                    ...JSON.parse(sessionStorage.getItem("the-app") || "{}") };
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   navigator.mediaDevices.getUserMedia = (wanted) => { microphones += 1; return real(wanted); };
   window.jarvisApp = {
@@ -26,7 +27,8 @@ THE_APP = """() => {
       told.push(message);
       const answer = (reply) => setTimeout(() => this.say(reply), 20);
       if (message.do === "microphone") answer({ type: "microphone", ok: theApp.allowsMicrophone });
-      if (message.do === "version" && theApp.version) answer({ type: "version", version: theApp.version });
+      if (message.do === "version" && theApp.version) answer({ type: "version", version: theApp.version, can: theApp.can });
+      if (message.do === "ring") answer({ type: "ring", on: message.on && theApp.allowsNotices });
       if (message.do === "listens") answer({ type: "listens", on: sessionStorage.getItem("app-listens") === "yes" });
       if (message.do === "open" && theApp.refuses) answer({ type: "open", ok: false, ...theApp.refuses });
       else if (message.do === "open") {
@@ -171,7 +173,7 @@ async def test_the_page_keeps_clear_of_the_phones_bars_and_tells_the_app_its_loo
         phone.open("settings")
         page.click("#theme-choice [data-theme=dark]")
         assert page.evaluate("told.at(-1)") == {"do": "look", "dark": True}
-        assert not page.is_visible("#install-note") and page.inner_text("#push-note") == "Not in the Android app yet."
+        assert not page.is_visible("#install-note") and page.inner_text("#push-note") == "Update the Jarvis app first."
         assert not page.is_visible("#lost button")
         page.evaluate("$('lost').hidden = false")  # the PC can't be reached
         page.click("#lost button")
@@ -290,3 +292,54 @@ async def test_the_app_file_is_the_newest_one_and_only_an_app(companion, tmp_pat
     answer = await companion.client.get("/Jarvis.apk")
     assert answer.status == 200 and await answer.read() == b"app 0.10.0"
     assert answer.headers["Content-Type"] == "application/vnd.android.package-archive"
+
+
+async def test_the_app_waits_for_jarvis_calls_once_the_user_allowed_it(companion, app):  # noqa: F811
+    def go(phone):
+        page = phone.page
+        assert page.locator("#let-ring").is_hidden(), "an older app can't ring, so nothing is offered"
+        phone.open("settings")
+        assert page.locator("#push-switch").is_disabled() and "Update the Jarvis app" in page.inner_text("#push-note")
+        page.evaluate("sessionStorage.setItem('the-app', JSON.stringify({ can: ['session', 'settings', 'ring'], allowsNotices: false }))")
+        page.reload()
+        expect(page.locator("#let-ring")).to_be_visible()
+        assert "ring" not in page.evaluate(DID) and phone.sticks_out() == []
+        page.click("#let-ring-yes")
+        expect(page.locator("#toast")).to_contain_text("Allow notifications for Jarvis")
+        assert page.evaluate("told.at(-1)") == {"do": "ring", "on": True, "ask": True, "token": page.evaluate("token")}
+        page.reload()
+        page.wait_for_function(f"() => {DID}.includes('version')")
+        page.wait_for_timeout(200)
+        assert page.locator("#let-ring").is_hidden() and "ring" not in page.evaluate(DID), "a no is asked once"
+        page.evaluate("theApp.allowsNotices = true")
+        phone.open("settings")
+        page.click("#push-switch")
+        expect(page.locator("#push-switch")).to_have_attribute("aria-checked", "true")
+        page.evaluate("sessionStorage.setItem('the-app', JSON.stringify({ can: ['ring'] }))")
+        page.reload()
+        page.wait_for_function(f"() => {DID}.includes('ring')")
+        assert page.evaluate("told.find((message) => message.do === 'ring').ask") is False, "the app gets the token again, without a question"
+        phone.open("settings")
+        expect(page.locator("#push-switch")).to_have_attribute("aria-checked", "true")
+        page.click("#push-switch")
+        expect(page.locator("#push-switch")).to_have_attribute("aria-checked", "false")
+        assert page.evaluate("told.at(-1).on") is False
+
+    await in_the_app(companion, go)
+
+
+async def test_answer_on_the_phones_own_screen_takes_the_call(companion, app):  # noqa: F811
+    loop = asyncio.get_running_loop()
+
+    def go(phone):
+        page = phone.page
+        asyncio.run_coroutine_threadsafe(companion.ringer.ring("Dinner?"), loop).result(5)
+        page.evaluate("(id) => jarvisApp.say({ type: 'answer', id })", companion.ringer.now.id)
+        expect(page.locator("#call-screen")).to_be_visible()
+        page.wait_for_function("() => told.some((message) => message.do === 'open' && !message.byName)")
+        assert companion.ringer.last.state == "answered"
+        expect(page.locator("#chat .msg.jarvis").last).to_contain_text("Dinner?")
+        page.click("#hang-up")
+        page.wait_for_function("() => told.some((message) => message.do === 'done')")
+
+    await in_the_app(companion, go)

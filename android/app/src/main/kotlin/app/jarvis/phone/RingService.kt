@@ -44,6 +44,9 @@ class RingService : Service() {
         /** The screen of the incoming call, which closes when it stops ringing. */
         var onSilence: (() -> Unit)? = null
 
+        /** Lets the app's window show over the lock screen: needed before it is opened there, or Android keeps it behind. */
+        var overTheLock: (() -> Unit)? = null
+
         /** The page is on the screen and rings itself (ring.js). */
         var pageIsOpen = false
 

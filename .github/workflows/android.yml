@@ -1,9 +1,10 @@
-# The Android app (android/): builds it, runs its tests and Android's own checks. No key is needed: the app
-# for the phone is signed on the user's PC (scripts/phone_app.py), and this one is never published.
+# The Android app (android/): builds it, runs its tests and Android's own checks, then uses it on an emulator with
+# the screen of a Galaxy S23 Ultra against the real companion server (tests/test_android_app.py). No key is needed:
+# the app for the phone is signed on the user's PC (scripts/phone_app.py), and this one is never published.
 name: android
 on:
   push:
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "tests/test_android_app.py", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -30,3 +31,50 @@ jobs:
         run: |
           gradle --version | head -5
           gradle --no-daemon --console=plain testDebugUnitTest lintDebug assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: android/app/build/outputs/apk/debug/*.apk
+
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: apk
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: The emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$tools/sdkmanager" emulator platform-tools "system-images;android-35;google_apis;x86_64" > /dev/null
+          echo no | "$tools/avdmanager" create avd -n phone -k "system-images;android-35;google_apis;x86_64" -d pixel_7
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.txt 2>&1 &
+      - name: Jarvis
+        run: |
+          sudo apt-get update > /dev/null && sudo apt-get install -y portaudio19-dev libgl1 xvfb > /dev/null
+          python -m pip install -q -e ".[dev]"
+      - name: The phone is on
+        timeout-minutes: 8
+        run: |
+          adb wait-for-device
+          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
+          adb shell "wm size 1080x2316; wm density 450; settings put global window_animation_scale 0; settings put secure show_ime_with_hard_keyboard 0"
+      - name: The app on the phone
+        run: |
+          mkdir pictures
+          ANDROID_APK="$(ls apk/*.apk)" ANDROID_PICTURES=pictures xvfb-run -a python -m pytest -q -s -p no:cacheprovider tests/test_android_app.py
+      - name: What the phone showed
+        if: always()
+        run: |
+          tail -60 pictures/log.txt || true
+          for one in pictures/*.jpg; do echo "PICTURE $one $(base64 -w0 "$one")"; done

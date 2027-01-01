@@ -1,6 +1,7 @@
 """Jarvis calls the user's phone (plugins/companion/ring.py and web/ring.js): "call me", planned calls,
 answering, declining and a call nobody took."""
 import asyncio
+import json
 import sys
 import time
 
@@ -72,6 +73,33 @@ async def test_a_ring_reaches_the_open_page_and_the_notifications_and_answering_
     assert kinds == ["note", "ring_over"], "what Jarvis says also stands in the chat"
     assert (await companion.client.post("/api/ring/answer", json={"id": event["id"]}, headers=headers)).status == 410
     assert companion.ringer.greeting(device["id"]) and not companion.ringer.greeting(device["id"]), "said once"
+
+
+async def test_the_android_app_hears_calls_and_notes_while_it_is_closed(companion):  # noqa: F811
+    headers = await paired(companion)
+    device = companion.phones()[0]
+    assert (await companion.client.get("/api/app/events")).status == 401
+    stream = await companion.client.get("/api/app/events", headers=headers)
+
+    async def heard() -> dict:
+        while not (line := await asyncio.wait_for(stream.content.readline(), 5)).startswith(b"data: "):
+            pass
+        return json.loads(line[6:])
+
+    await until(lambda: companion.app_lines)
+    assert not companion.listeners, "it isn't an open page: an answer there still becomes a note"
+    assert (await companion.ringer.ring("Dinner?"))[0]
+    rings = await heard()
+    assert rings["type"] == "ring" and rings["words"] == "Dinner?" and rings["secs"] == ring.RING_SECS
+    companion.ringer.decline(rings["id"])
+    assert await heard() == {"type": "ring_over", "id": rings["id"], "state": "declined"}
+    page = companion.listen(device)
+    assert await companion.notify("The timer is over.") == 0, "the open page shows it"
+    assert await companion.notify("A test.", always=True) == 1
+    assert (await heard())["body"] == "A test."
+    assert page.empty() and (await companion.panel())["phones"][0]["push"]
+    companion.forget_phone(device["id"])
+    assert await heard() == {"type": "bye"}
 
 
 async def test_declining_needs_only_the_rings_own_id_and_a_missed_one_becomes_a_note(companion, pushed, monkeypatch):  # noqa: F811
