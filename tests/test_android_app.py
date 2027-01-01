@@ -116,6 +116,18 @@ class Android:
             await asyncio.sleep(0.5)
         self.check(False, "the phone didn't lock: " + await self.shell("dumpsys trust | head -12"))
 
+    async def unlock_for_good(self):
+        """No PIN and no lock screen from here on: the phone is in somebody's hands."""
+        await self.shell("locksettings clear --old 1234")
+        await self.shell("locksettings set-disabled true")
+        for _ in range(20):
+            await self.shell("input keyevent WAKEUP")
+            await self.shell("wm dismiss-keyguard")
+            await asyncio.sleep(1)
+            if "mDreamingLockscreen=true" not in await self.shell("dumpsys window | grep mDreamingLockscreen"):
+                return
+        self.check(False, "the lock screen stays in front")
+
     async def in_front(self) -> str:
         return (await self.shell("dumpsys activity activities | grep -m1 topResumedActivity")).strip()
 
@@ -224,14 +236,14 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.tap("Decline")
         await until(lambda: companion.ringer.last.state == "declined", 20)
         assert await companion.notify("Your timer is over.") == 1
-        await phone.shell("locksettings clear --old 1234")
-        await phone.shell("input keyevent WAKEUP")
-        await phone.shell("wm dismiss-keyguard")
-        await asyncio.sleep(2)
+        await phone.unlock_for_good()
         await phone.shell("cmd statusbar expand-notifications")
-        await asyncio.sleep(2)
+        for _ in range(15):
+            if note_shown := "Your timer is over." in " ".join(text for text, *_ in await phone.nodes()):
+                break
+            await asyncio.sleep(1)
         await phone.picture("notes")
-        phone.check("Your timer is over." in " ".join(text for text, *_ in await phone.nodes()), "the note isn't among the notifications")
+        phone.check(note_shown, "the note isn't among the notifications")
         await phone.shell("cmd statusbar collapse")
 
         # In use: the call is a banner on top, and the phone's own ringtone plays
