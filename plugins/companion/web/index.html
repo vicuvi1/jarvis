@@ -105,7 +105,12 @@
         <p id="weather"></p>
         <ul id="today" class="day"></ul>
         <button type="button" id="listen" class="quiet"><svg aria-hidden="true"><use href="#i-voice"/></svg>Listen for “Jarvis”</button>
-        <div id="install" hidden>
+        <div id="let-ring" class="offer" hidden>
+          <b>Let Jarvis call you</b>
+          <small>Calls, timers and answers then reach this phone also while the app is closed.</small>
+          <div class="answers"><button type="button" id="let-ring-later">Not now</button><button type="button" id="let-ring-yes" class="main">Allow</button></div>
+        </div>
+        <div id="install" class="offer" hidden>
           <b>Put Jarvis on your home screen</b>
           <small>Then it opens like any other app.</small>
           <div class="answers"><button type="button" id="install-later">Not now</button><button type="button" id="install-now" class="main">Install</button></div>
@@ -196,7 +201,7 @@
       <div class="option"><div><b>Return sends</b><small>Off: the Return key starts a new line.</small></div>
         <button type="button" id="enter-switch" class="switch" role="switch" aria-checked="true" aria-label="Return sends"></button></div>
       <h2>Notifications</h2>
-      <div class="option"><div><b>Notifications</b><small id="push-note">Timers, finished tasks and questions, also while Jarvis is closed.</small></div>
+      <div class="option"><div><b>Notifications</b><small id="push-note">Calls from Jarvis, timers, finished tasks and questions, also while Jarvis is closed.</small></div>
         <button type="button" id="push-switch" class="switch" role="switch" aria-checked="false" aria-label="Notifications"></button></div>
       <p id="install-note" class="hint" hidden>For the full app: open your browser's menu (Share on an iPhone) and choose “Install” or “Add to Home Screen”.</p>
       <h2>This phone</h2>

@@ -10,8 +10,9 @@ import org.json.JSONObject
  * is dropped: null.
  */
 
-/** Questions of the page that came after 0.9.8: "session" (where the service is) and "settings" (Android's page for this app). */
-val CAN = listOf("session", "settings")
+/** Questions of the page that came after 0.9.8: "session" (where the service is), "settings" (Android's page for
+ *  this app) and "ring" (wait for Jarvis's calls and notes). */
+val CAN = listOf("session", "settings", "ring")
 
 /** What the page asks of the app. */
 sealed interface FromPage {
@@ -20,6 +21,10 @@ sealed interface FromPage {
     data object Listens : FromPage
     /** n: the page's number for this "open"; the answer carries it, so a late one is never taken for the newest. */
     data class Open(val byName: Boolean, val token: String, val n: Int = 0) : FromPage
+    /** Wait for calls and notes, or stop that. ask: with Android's question when notifications aren't allowed. */
+    data class Ring(val on: Boolean, val ask: Boolean, val token: String) : FromPage
+    /** A call that Jarvis began is over: the app needn't stay over the lock screen. */
+    data object Done : FromPage
     data object Session : FromPage
     data object AppSettings : FromPage
     data object Quiet : FromPage
@@ -44,6 +49,8 @@ fun readFromPage(text: String): FromPage? {
             "microphone" -> FromPage.Microphone(message.optBoolean("byName"))
             "listens" -> FromPage.Listens
             "open" -> FromPage.Open(message.optBoolean("byName"), token(message), message.optInt("n").coerceAtLeast(0))
+            "ring" -> FromPage.Ring(message.getBoolean("on"), message.optBoolean("ask"), token(message))
+            "done" -> FromPage.Done
             "session" -> FromPage.Session
             "settings" -> FromPage.AppSettings
             "quiet" -> FromPage.Quiet
@@ -94,8 +101,52 @@ fun readFromPc(text: String): FromPc? {
     }
 }
 
+/** What the PC sends to the closed app (plugins/companion/server.py, events). */
+sealed interface FromInbox {
+    /** Jarvis calls. secs: how long it still rings. */
+    data class Ring(val id: String, val words: String, val secs: Int) : FromInbox
+    data class Over(val id: String) : FromInbox
+    /** tag: a newer one with the same tag takes its place. */
+    data class Notice(val title: String, val body: String, val tab: String, val tag: String) : FromInbox
+    data object Unpaired : FromInbox
+}
+
+private val RING_ID = Regex("^[A-Za-z0-9_-]{16,64}$")
+private val TAB = Regex("^[a-z]{1,20}$")
+private const val LONGEST_RING_SECS = 120
+
+/** One line of the event stream; null for the "still here" lines and for what doesn't fit. */
+fun readInbox(line: String): FromInbox? {
+    if (!line.startsWith("data: ") || line.length > LONGEST) return null
+    return try {
+        val message = JSONObject(line.removePrefix("data: "))
+        when (message.getString("type")) {
+            "ring" -> FromInbox.Ring(ringId(message), message.optString("words").take(600),
+                message.optInt("secs", 30).coerceIn(1, LONGEST_RING_SECS))
+            "ring_over" -> FromInbox.Over(ringId(message))
+            "notice" -> FromInbox.Notice(message.getString("title").take(100), message.getString("body").take(1000),
+                message.optString("tab").takeIf { TAB.matches(it) } ?: "home", message.optString("tag").take(40))
+            "bye" -> FromInbox.Unpaired
+            else -> null
+        }
+    } catch (_: JSONException) {
+        null
+    }
+}
+
+private fun ringId(message: JSONObject): String =
+    message.getString("id").takeIf { RING_ID.matches(it) } ?: throw JSONException("no ring")
+
+/** A ring's id as it comes back from a notification, or null. */
+fun goodRing(id: String?): String? = id?.takeIf { RING_ID.matches(it) }
+
 /** What the app tells the page. */
 object ToPage {
+    fun rings(on: Boolean) = json("ring", "on" to on)
+
+    /** "Answer" on the phone's own call screen: the page takes the call (ring.js). */
+    fun answer(ring: String) = json("answer", "id" to ring)
+
     fun insets(top: Int, right: Int, bottom: Int, left: Int) =
         json("insets", "top" to top, "right" to right, "bottom" to bottom, "left" to left)
 

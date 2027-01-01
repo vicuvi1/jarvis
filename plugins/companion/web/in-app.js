@@ -36,7 +36,7 @@ const appMicrophone = async (byName) => (await askApp({ do: "microphone", byName
 const appListens = async () => (await askApp({ do: "listens" })).on;
 
 /* Which app this is, "0.9.8". The first one (0.9.6) doesn't know the question and never answers. With the
-   version comes what else the app can be asked (appCan): "session", "settings". */
+   version comes what else the app can be asked (appCan): "session", "settings", "ring". */
 let appCan = [];
 const appVersion = async () => {
   const answer = await askApp({ do: "version" });
@@ -47,6 +47,10 @@ const appVersion = async () => {
 /* Where the app's own service is: { on, byName, state, words }. null from an app that doesn't know the
    question. "Stop" in the notification counts also while this page was asleep. */
 const appSession = () => (appCan.includes("session") ? askApp({ do: "session" }, 1500) : Promise.resolve(null));
+
+/* The app waits for calls and notes while this page is closed. on: start or stop that; ask: with Android's
+   question when notifications aren't allowed yet. Gives whether it waits. */
+const appWaits = async (on, ask = false) => (await askApp({ do: "ring", on, ask, token })).on;
 
 /* What openLine (live.js) gives, with the app's line. When that line drops the app calls again by itself
    and says so as a state, so on.lost is never needed here. */
@@ -84,7 +88,8 @@ function fromApp(message) {
   else if (message.type === "ended") { // "Stop listening" in the notification
     endCall();
     closeLayer($("call-screen"));
-  } else if (message.type === "unpaired") forget();
+  } else if (message.type === "answer") answerRing(message.id); // "Answer" on the phone's own call screen
+  else if (message.type === "unpaired") forget();
   else if (message.type === "update") updateGoesOn(message);
   else if (message.type === "toast") toast(message.text, message.bad);
 }

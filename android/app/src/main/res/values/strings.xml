@@ -34,6 +34,17 @@
     <string name="allow">Allow</string>
     <string name="not_now">Not now</string>
 
+    <string name="calling">Jarvis is calling</string>
+    <string name="answer">Answer</string>
+    <string name="decline">Decline</string>
+    <string name="channel_calls">Calls from Jarvis</string>
+    <string name="channel_notes">Notes from Jarvis</string>
+    <string name="channel_waiting">Ready for calls</string>
+    <string name="waiting_title">Jarvis can call you</string>
+    <string name="waiting_text">Android shows this while Jarvis waits for calls and notes.</string>
+    <string name="ring_battery_title">Let Jarvis reach you all day?</string>
+    <string name="ring_battery_text">Android puts apps to sleep to save battery. Without that limit, calls and timers from Jarvis arrive at once.</string>
+
     <string name="channel_listening">Listening</string>
     <string name="channel_again">After a restart or an update</string>
     <string name="again_title">Listen for “Jarvis” again?</string>

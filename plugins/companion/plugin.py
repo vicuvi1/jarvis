@@ -119,6 +119,7 @@ class CompanionPlugin(BasePlugin):
         self.call_tickets: dict[str, tuple[int, float]] = {}
         self.call_waiters: dict[str, asyncio.Future] = {}
         self.listeners: dict[asyncio.Queue, int] = {}
+        self.app_lines: dict[asyncio.Queue, int] = {}  # Android apps waiting for calls and notes, also while closed
         self.active_sockets: dict[object, int] = {}
         self.unlocked: dict[int, float] = {}
         self.seen_approvals: set[str] = set()
@@ -284,7 +285,7 @@ class CompanionPlugin(BasePlugin):
     def end_streams(self, how: str, device_id: int | None = None):
         """Close the open pages' event streams (of one device, or all). how: "bye" makes the
         page forget this PC (unpaired); after "closing" it connects again later."""
-        for queue, owner in list(self.listeners.items()):
+        for queue, owner in [*self.listeners.items(), *self.app_lines.items()]:
             if device_id in (None, owner):
                 if queue.full():
                     queue.get_nowait()
@@ -417,7 +418,7 @@ class CompanionPlugin(BasePlugin):
             sent = await self.notify("This is a test. Notifications work.", always=True)
             extra = {"said": f"Sent to {sent} phone{'s' if sent != 1 else ''}." if sent else
                      "No phone has notifications on. Turn them on in the phone app, behind the button at the top right."}
-        with_push = {row[0] for row in self.ctx.store.execute("SELECT device FROM pushes")}
+        with_push = self.with_notices()
         phones = [{"id": one["id"], "name": one["name"], "seen": one["last_seen"], "push": one["id"] in with_push}
                   for one in self.phones()]
         return {"step": self.step, "text": self.trouble, "url": self.url, "phones": phones,
@@ -428,7 +429,7 @@ class CompanionPlugin(BasePlugin):
         """What stands between the phones and this PC, each tried now (call_check.py)."""
         if not self.runner:
             return [call_check.line(False, self.trouble or "The phone's page isn't running yet. The steps above say what is missing.")]
-        with_push, open_now = {row[1] for row in self.push_rows()}, set(self.listeners.values())
+        with_push, open_now = self.with_notices(), set(self.listeners.values())
         checks = [asyncio.to_thread(call_check.about_firewall)]
         checks += [asyncio.to_thread(call_check.about_phone, phone["name"], self.addresses.get(phone["id"], ""),
                                      phone["id"] in open_now, phone["id"] in with_push) for phone in self.phones()]
@@ -988,6 +989,10 @@ class CompanionPlugin(BasePlugin):
                 self.broadcast({"type": "alert", "text": message})  # an open page shows approvals already
             await self.notify(message, "tasks" if getattr(text, "category", "") in ("approval", "job_done") else "home")
 
+    def with_notices(self) -> set[int]:
+        """The phones that notes and calls reach while Jarvis is closed there."""
+        return {row[1] for row in self.push_rows()} | set(self.app_lines.values())
+
     def push_rows(self) -> list[tuple]:
         """The phones whose browser takes notifications: (endpoint, device, p256dh, auth)."""
         return self.ctx.store.execute("SELECT endpoint, device, p256dh, auth FROM pushes").fetchall()
@@ -997,10 +1002,17 @@ class CompanionPlugin(BasePlugin):
         """Show it on the phones that want notifications (or one). How many got it. Without
         `always`, a phone that has the page open is left out: the page shows it. tag: it takes the
         place of the notification with the same tag (a missed call that of the ringing one)."""
-        rows = [row for row in self.push_rows()
-                if device_id in (None, row[1]) and (always or row[1] not in self.listeners.values())]
-        note = {"title": "Jarvis", "body": text.strip()[:push.LONGEST_TEXT], "tab": tab}
-        return await self.push_note(note | {"tag": tag} if tag else note, rows)
+        if self.ctx.is_private():
+            return 0
+
+        def wanted(owner: int) -> bool:
+            return device_id in (None, owner) and (always or owner not in self.listeners.values())
+
+        note = {"title": "Jarvis", "body": text.strip()[:push.LONGEST_TEXT], "tab": tab} | ({"tag": tag} if tag else {})
+        apps = [queue for queue, owner in self.app_lines.items() if wanted(owner) and not queue.full()]
+        for queue in apps:
+            queue.put_nowait({"type": "notice", **note})
+        return len(apps) + await self.push_note(note, [row for row in self.push_rows() if wanted(row[1])])
 
     async def push_note(self, note: dict, rows: list[tuple], keep_secs: int = push.KEPT_SECS) -> int:
         """Send one notification to these phones (push_rows). keep_secs: how long it waits for a phone that is off."""
@@ -1027,23 +1039,26 @@ class CompanionPlugin(BasePlugin):
             self.told_jobs[job_id] = shown
             self.broadcast({"type": "job", "id": job_id, "status": shown[0], "goal": shown[1]})
 
-    def listen(self, device: dict) -> asyncio.Queue:
+    def listen(self, device: dict, app: bool = False) -> asyncio.Queue:
+        """An open page, or the Android app's line for calls and notes, which waits also while it is closed."""
         queue = asyncio.Queue(maxsize=EVENTS_WAITING)
-        self.listeners[queue] = device["id"]
+        (self.app_lines if app else self.listeners)[queue] = device["id"]
         if self.ringer.now:  # a page opened while it rings (by the notification, or ntfy) rings too
             queue.put_nowait(self.ringer.now.event())
         return queue
 
     def stop_listening(self, queue: asyncio.Queue):
         self.listeners.pop(queue, None)
+        self.app_lines.pop(queue, None)
 
     def send(self, device_id: int, event: dict):
         for queue, owner in list(self.listeners.items()):
             if owner == device_id and not queue.full():
                 queue.put_nowait(event)
 
-    def broadcast(self, event: dict):
-        for queue in list(self.listeners):
+    def broadcast(self, event: dict, apps: bool = False):
+        """To every open page; apps: also to the Android apps that wait."""
+        for queue in [*self.listeners, *(self.app_lines if apps else ())]:
             if not queue.full():
                 queue.put_nowait(event)
 

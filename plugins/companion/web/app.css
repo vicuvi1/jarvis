@@ -196,8 +196,8 @@ a.button { display: flex; align-items: center; justify-content: center; backgrou
 .day .empty { display: block; border: 0; padding: 0; text-align: center; font-size: var(--fs-small); }
 #listen { margin-top: 22px; border-color: var(--line); border-radius: var(--r-full); }
 #listen svg { color: var(--accent); }
-#install { display: grid; gap: 2px; width: min(100%, 300px); margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--hairline); }
-#install .answers { margin-top: 12px; }
+.offer { display: grid; gap: 2px; width: min(100%, 300px); margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--hairline); }
+.offer .answers { margin-top: 12px; }
 
 /* The conversation: what you said in a soft bubble, what Jarvis says as plain text */
 #chat { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 20px; padding: 10px var(--edge) 28px; }

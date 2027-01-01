@@ -19,8 +19,11 @@ class MessagesTest {
         assertEquals(FromPage.Open(false, TOKEN, 0), readFromPage("""{"do":"open","token":"$TOKEN","n":-3}"""))
         assertEquals(FromPage.Session, readFromPage("""{"do":"session"}"""))
         assertEquals(FromPage.AppSettings, readFromPage("""{"do":"settings","page":"anything"}"""))
-        assertEquals(listOf("session", "settings"),
+        assertEquals(listOf("session", "settings", "ring"),
             JSONObject(ToPage.version("0.10.0")).getJSONArray("can").let { can -> (0 until can.length()).map(can::getString) })
+        assertEquals(FromPage.Ring(true, true, TOKEN), readFromPage("""{"do":"ring","on":true,"ask":true,"token":"$TOKEN"}"""))
+        assertEquals(FromPage.Ring(false, false, TOKEN), readFromPage("""{"do":"ring","on":false,"token":"$TOKEN"}"""))
+        assertEquals(FromPage.Done, readFromPage("""{"do":"done"}"""))
         assertEquals(FromPage.Quiet, readFromPage("""{"do":"quiet"}"""))
         assertEquals(FromPage.Close, readFromPage("""{"do":"close"}"""))
         assertEquals(FromPage.Forget, readFromPage("""{"do":"forget"}"""))
@@ -40,6 +43,24 @@ class MessagesTest {
             """{"do":"save","id":"../../etc/passwd","name":"x","token":"$TOKEN"}""", """{"do":"save","id":"0123456789ABCDEF","name":"x","token":"$TOKEN"}""",
             """{"do":"save","id":"0123456789abcdef","token":"$TOKEN"}""", """{"do":"look","dark":true,"pad":"${"x".repeat(100_000)}"}""",
         )) assertNull(wrong.take(60), readFromPage(wrong))
+    }
+
+    @Test
+    fun whatThePcSendsToTheClosedApp() {
+        val id = "q1W2e3R4t5Y6u7I8o9P0aA"
+        assertEquals(FromInbox.Ring(id, "The laundry is done.", 45),
+            readInbox("""data: {"type":"ring","id":"$id","words":"The laundry is done.","secs":45}"""))
+        assertEquals(120, (readInbox("""data: {"type":"ring","id":"$id","secs":99999}""") as FromInbox.Ring).secs)
+        assertEquals(FromInbox.Over(id), readInbox("""data: {"type":"ring_over","id":"$id","state":"missed"}"""))
+        assertEquals(FromInbox.Notice("Jarvis", "Your timer is over.", "home", ""),
+            readInbox("""data: {"type":"notice","title":"Jarvis","body":"Your timer is over.","tab":"../x"}"""))
+        assertEquals(FromInbox.Notice("Jarvis", "I called you.", "chat", "ring"),
+            readInbox("""data: {"type":"notice","title":"Jarvis","body":"I called you.","tab":"chat","tag":"ring"}"""))
+        assertEquals(FromInbox.Unpaired, readInbox("""data: {"type":"bye"}"""))
+        for (wrong in listOf("", ": still here", "data: ", "data: {", """data: {"type":"closing"}""", """data: {"type":"ring","id":"a b"}""",
+            """{"type":"bye"}""", """data: {"type":"notice","title":"x"}""")) assertNull(wrong, readInbox(wrong))
+        assertNull(goodRing("../../x"))
+        assertEquals(id, goodRing(id))
     }
 
     @Test

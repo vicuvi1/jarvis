@@ -59,6 +59,7 @@ MAX_FILE = 100_000_000
 VOICE_RULES = 2  # a page that says so shows an answer without sound instead of reading it out itself
 LOOK_SECS = 2  # how soon a closed page is noticed, so an answer comes as a notification
 BEAT_SECS = 20
+APP_BEAT_SECS = 240  # the app's waiting line: each word wakes a sleeping phone for a moment
 
 
 async def read_all(request: web.Request, most: int) -> bytes | None:
@@ -193,9 +194,12 @@ def make_app(companion) -> web.Application:
         return problem(422, wrong) if wrong else web.json_response({"ok": True})
 
     async def events(request: web.Request):
+        """What the page shows as it happens; the Android app waits on its own one for calls and notes."""
+        app = request.path == "/api/app/events"
+        beat = APP_BEAT_SECS if app else BEAT_SECS
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream", **HEADERS})
         await response.prepare(request)
-        queue = companion.listen(request["device"])
+        queue = companion.listen(request["device"], app)
         written = time.monotonic()
         try:
             while request.transport and not request.transport.is_closing():
@@ -205,7 +209,7 @@ def make_app(companion) -> web.Application:
                     if event.get("type") in ("bye", "closing"):
                         break
                 except TimeoutError:
-                    if time.monotonic() - written > BEAT_SECS:
+                    if time.monotonic() - written > beat:
                         await response.write(b": still here\n\n")
                         written = time.monotonic()
         except (ConnectionResetError, asyncio.CancelledError):
@@ -562,6 +566,7 @@ def make_app(companion) -> web.Application:
     app.router.add_post("/api/feedback", feedback)
     app.router.add_post("/api/picture", picture)
     app.router.add_get("/api/events", events)
+    app.router.add_get("/api/app/events", events)
     app.router.add_get("/api/knowledge", knowledge_search)
     app.router.add_get("/api/nodes", nodes)
     app.router.add_post("/api/nodes/{node_id}/wake", node_wake)

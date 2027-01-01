@@ -1,8 +1,8 @@
 """Jarvis calls the user's phone: "call me", "call me in ten minutes", "find my phone".
 
-Every way to the phone rings at once: the open page and the Android app (the event stream), the browser's
-notifications (Web Push), and the user's own Telegram chat and ntfy when they are set up (bus topic
-"phone_rings"). Who answers gets an ordinary call with Jarvis, in which Jarvis says first why it calls.
+Every way to the phone rings at once: the open page, the Android app (also while it is closed), the
+browser's notifications (Web Push), and the user's own Telegram chat and ntfy when they are set up (bus
+topic "phone_rings"). Who answers gets an ordinary call with Jarvis, in which Jarvis says first why it calls.
 It only ever rings the user's own paired phones, so it needs no yes. A call nobody took becomes a note.
 
 A ring's id is a secret that only the phones get: with it a notification can say "decline" while the
@@ -83,12 +83,12 @@ class Ringer:
         ring = self.now = Ring(words)
         others = {"words": words, "url": f"{companion.url}/?tab=chat&call=1&ring={ring.id}", "taken": []}
         await companion.ctx.bus.publish("phone_rings", others)
-        if not (companion.listeners or companion.push_rows() or others["taken"]):
+        if not (companion.listeners or companion.with_notices() or others["taken"]):
             self.now = None
             return False, NO_WAY
         if by_itself:
             self.by_itself.append(time.time())
-        companion.broadcast(ring.event())
+        companion.broadcast(ring.event(), apps=True)
         spawn(companion.push_note({"title": "Jarvis is calling", "body": words or "Tap to talk.", "ring": ring.id,
                                    "secs": RING_SECS}, companion.push_rows(), RING_SECS), "ringing the phone")
         spawn(self.wait(ring), "the phone rings")
@@ -100,7 +100,7 @@ class Ringer:
         except TimeoutError:
             ring.state = "missed"
         self.now, self.last = None, ring
-        self.companion.broadcast({"type": "ring_over", "id": ring.id, "state": ring.state})
+        self.companion.broadcast({"type": "ring_over", "id": ring.id, "state": ring.state}, apps=True)
         if ring.state == "missed":
             await self.companion.tell_phones(f"I called you. {ring.words}".strip(), tag="ring")
 

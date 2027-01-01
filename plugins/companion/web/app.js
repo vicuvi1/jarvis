@@ -947,6 +947,7 @@ function start() {
   if (!telemetryTimer) telemetryTimer = setInterval(() => reportPhoneState(), 5 * 60 * 1000);
   if (wantListening) listenForName();
   else listenAgain();
+  waitInApp(); // phone.js
   if (wantCall && wantRing) answerRing(wantRing);
   else if (wantCall) showCall();
   if (wantCall || wantListening) history.replaceState(null, "", "/");

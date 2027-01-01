@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -46,6 +47,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import app.jarvis.phone.logic.FromPage
 import app.jarvis.phone.logic.ToPage
+import app.jarvis.phone.logic.goodRing
 
 private const val LOAD_MS = 15000L // a PC that sleeps never says no: after this long the app says so itself
 const val PAIRING_CODE = "code"
@@ -59,6 +61,15 @@ const val GET_TAILSCALE = "https://tailscale.com/download"
  * When the PC can't be reached at all it says so itself.
  */
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        private const val RING = "ring"
+
+        /** "Answer": the page takes Jarvis's call. */
+        fun answerIntent(context: Context, ring: String): Intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(RING, ring)
+    }
+
     private lateinit var kept: Kept
     private lateinit var page: WebView
     private lateinit var cover: View
@@ -67,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private val main = Handler(Looper.getMainLooper())
     private var origin = ""
     private var failed = false
+    private var shown = false // the page has spoken since it was loaded, so it hears what the app says
     private var fresh = false // the page was loaded by the app: there is nothing to go back to
     private var safe = "" // where the phone's bars are, as the page was told last
     private var keyboardMoves = false
@@ -106,16 +118,36 @@ class MainActivity : ComponentActivity() {
         LineService.toPage = ::tellPage
         AppUpdate.toPage = bridge::tell
         Notices(this).dropOffer()
-        load(intent.getStringExtra(PAIRING_CODE))
+        val ring = goodRing(intent.getStringExtra(RING)).takeIf { savedInstanceState == null }
+        if (ring == null) load(intent.getStringExtra(PAIRING_CODE)) else answer(ring)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        goodRing(intent.getStringExtra(RING))?.let(::answer)
+    }
+
+    /** Jarvis called and the user answered, perhaps over the lock screen: the app then shows there until the call is over. */
+    private fun answer(ring: String) {
+        RingService.silence()
+        overTheLock(true)
+        if (shown && !failed) bridge.tell(ToPage.answer(ring)) else load(ring = ring)
+    }
+
+    private fun overTheLock(on: Boolean) {
+        setShowWhenLocked(on)
+        setTurnScreenOn(on)
     }
 
     override fun onStart() {
         super.onStart()
         LineService.showLevel = true
+        RingService.pageIsOpen = true
     }
 
     override fun onStop() {
         LineService.showLevel = false
+        RingService.pageIsOpen = false
         super.onStop()
     }
 
@@ -163,15 +195,20 @@ class MainActivity : ComponentActivity() {
         bridge = Bridge(page, origin, ::fromPage)
     }
 
-    /** code: from the QR code, for the page's own pairing. */
-    private fun load(code: String? = null) {
+    /** code: from the QR code, for the page's own pairing. ring: Jarvis's call, which the page then takes. */
+    private fun load(code: String? = null, ring: String? = null) {
         failed = false
+        shown = false
         fresh = true
         unreachable.visibility = View.GONE
         cover.visibility = View.VISIBLE
         main.removeCallbacks(tooLate)
         main.postDelayed(tooLate, LOAD_MS)
-        page.loadUrl(if (code.isNullOrEmpty()) "$origin/" else "$origin/#code=$code")
+        page.loadUrl(when {
+            ring != null -> "$origin/?call=1&ring=$ring"
+            code.isNullOrEmpty() -> "$origin/"
+            else -> "$origin/#code=$code"
+        })
     }
 
     private val tooLate = Runnable { cantReach() }
@@ -305,7 +342,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun fromPage(asked: FromPage) {
+        shown = true
         when (asked) {
+            is FromPage.Ring -> waitForCalls(asked)
+            FromPage.Done -> overTheLock(false)
             is FromPage.Look -> {
                 kept.dark = asked.dark
                 look(asked.dark)
@@ -314,7 +354,7 @@ class MainActivity : ComponentActivity() {
             is FromPage.Microphone -> ask(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS) {
                 val allowed = has(Manifest.permission.RECORD_AUDIO)
                 bridge.tell(ToPage.microphone(allowed))
-                if (allowed && asked.byName) askAboutBattery()
+                if (allowed && asked.byName) askAboutBattery(R.string.battery_title, R.string.battery_text)
             }
             FromPage.Listens -> {
                 if (LineService.now?.session?.byName == false) LineService.now?.end() // a call of the page before this one
@@ -325,7 +365,10 @@ class MainActivity : ComponentActivity() {
             FromPage.AppSettings -> open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
             FromPage.Quiet -> LineService.now?.quiet()
             FromPage.Close -> endLine()
-            FromPage.Forget -> endLine()
+            FromPage.Forget -> {
+                endLine()
+                stopWaiting()
+            }
             FromPage.Tailscale -> openTailscale()
             FromPage.Version -> bridge.tell(ToPage.version(BuildConfig.VERSION_NAME))
             FromPage.Update -> AppUpdate.start(this, origin)
@@ -348,6 +391,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Jarvis may call this phone, also while the app is closed (RingService), or may not any more. */
+    private fun waitForCalls(asked: FromPage.Ring) {
+        if (!asked.on) {
+            stopWaiting()
+            return bridge.tell(ToPage.rings(false))
+        }
+        ask(*(if (asked.ask) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray())) {
+            val allowed = has(Manifest.permission.POST_NOTIFICATIONS)
+            if (allowed) {
+                if (kept.token != asked.token) kept.token = asked.token
+                RingService.start(this)
+            }
+            bridge.tell(ToPage.rings(allowed))
+            if (allowed && asked.ask) askAboutBattery(R.string.ring_battery_title, R.string.ring_battery_text)
+        }
+    }
+
+    private fun stopWaiting() {
+        RingService.stop(this)
+        kept.token = ""
+    }
+
     private fun endLine() {
         LineService.now?.end()
         kept.listening = false
@@ -368,12 +433,12 @@ class MainActivity : ComponentActivity() {
 
     /** Samsung and others stop apps that run long. Asked once, with the reason, before Android's own question. */
     @SuppressLint("BatteryLife") // the app isn't in a store, and listening all day is what it is for
-    private fun askAboutBattery() {
+    private fun askAboutBattery(title: Int, text: Int) {
         if (kept.askedAboutBattery || getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return
         kept.askedAboutBattery = true
         AlertDialog.Builder(this)
-            .setTitle(R.string.battery_title)
-            .setMessage(R.string.battery_text)
+            .setTitle(title)
+            .setMessage(text)
             .setNegativeButton(R.string.not_now, null)
             .setPositiveButton(R.string.allow) { _, _ ->
                 open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$packageName".toUri()))
@@ -410,6 +475,7 @@ class MainActivity : ComponentActivity() {
     /** Everything about the PC goes: its address, and what its page kept here (the device's token too). */
     private fun forgetThisPc() {
         LineService.now?.end()
+        RingService.stop(this)
         kept.forgetEverything()
         WebStorage.getInstance().deleteAllData()
         startActivity(Intent(this, SetupActivity::class.java))

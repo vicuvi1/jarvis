@@ -429,7 +429,30 @@ document.addEventListener("visibilitychange", () => !document.hidden && atAndroi
 if (inApp) addEventListener("DOMContentLoaded", async () => {
   ownApp = await appVersion();
   showAppUpdate();
+  waitInApp();
 });
+
+/* The Android app rings and shows notes also while it is closed, once the user allowed it: the start asks
+   ("jarvis-rings": "on", "off" for "not now" and switched off, nothing before). */
+const RINGS = "jarvis-rings";
+const canRing = () => appCan.includes("ring");
+let appRings = false;
+
+async function waitInApp() {
+  if (!token || !canRing()) return;
+  if (localStorage.getItem(RINGS) === "on") appRings = await appWaits(true);
+  $("let-ring").hidden = Boolean(localStorage.getItem(RINGS));
+}
+
+async function letRing(on) {
+  appRings = await appWaits(on, on);
+  localStorage.setItem(RINGS, on && appRings ? "on" : "off");
+  $("let-ring").hidden = true;
+  if (on && !appRings) throw new Error("Allow notifications for Jarvis in your phone's settings.");
+}
+
+$("let-ring-yes").onclick = () => letRing(true).catch((error) => toast(error.message, true));
+$("let-ring-later").onclick = () => letRing(false);
 
 async function pushNow() {
   if (!canPush()) return null;
@@ -471,8 +494,10 @@ async function switchPush() {
   const turnOn = $("push-switch").getAttribute("aria-checked") !== "true";
   $("push-switch").disabled = true;
   try {
+    if (inApp) await letRing(turnOn);
     // Asked first: an iPhone only shows its question right after the tap
-    if (turnOn && await Notification.requestPermission() !== "granted") throw new Error("Allow notifications for Jarvis in your phone's settings.");
+    else if (turnOn && await Notification.requestPermission() !== "granted") throw new Error("Allow notifications for Jarvis in your phone's settings.");
+    if (inApp) return;
     if (turnOn) await makePush();
     else {
       await request("/api/push", { method: "DELETE" });
@@ -480,9 +505,10 @@ async function switchPush() {
     }
   } catch (error) {
     toast(error.message || "That didn't work.", true);
+  } finally {
+    $("push-switch").disabled = false;
+    $("push-switch").setAttribute("aria-checked", String(inApp ? appRings : Boolean(await pushNow())));
   }
-  $("push-switch").disabled = false;
-  $("push-switch").setAttribute("aria-checked", String(Boolean(await pushNow())));
 }
 
 /* Settings. What is chosen here is kept on this phone only (theme.js reads the look before the page
@@ -517,10 +543,10 @@ async function showSettings() {
   $("fact-name").textContent = state?.device || "…";
   $("fact-pc").textContent = location.hostname;
   $("fact-approve").textContent = !state ? "…" : state.can_approve ? "Allowed, with your PIN" : "Only at the PC";
-  $("push-switch").disabled = !canPush();
-  if (!canPush()) $("push-note").textContent = inApp ? "Not in the Android app yet." : "On an iPhone, add Jarvis to the Home Screen first and open it from there.";
+  $("push-switch").disabled = !(canPush() || canRing());
+  if (!canPush() && !canRing()) $("push-note").textContent = inApp ? "Update the Jarvis app first." : "On an iPhone, add Jarvis to the Home Screen first and open it from there.";
   $("install-note").hidden = installed();
-  $("push-switch").setAttribute("aria-checked", String(Boolean(await pushNow())));
+  $("push-switch").setAttribute("aria-checked", String(inApp ? appRings : Boolean(await pushNow())));
 }
 
 function bridgeTemplate() {

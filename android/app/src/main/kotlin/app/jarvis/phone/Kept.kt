@@ -5,9 +5,9 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 
 /**
- * The few things the app keeps on the phone: the PC's address, whether it listens for the name, and
- * how the page looked last. Never the device's token: that stays with the page, and with the line's
- * service only in memory while it runs.
+ * The few things the app keeps on the phone: the PC's address, whether it listens for the name, how the
+ * page looked last, and the device's token, unreadable outside this app (Sealed). The token is here only
+ * while Jarvis may call this phone: after a restart nothing else could ask the PC.
  */
 class Kept(context: Context) {
     private val store: SharedPreferences = context.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
@@ -21,6 +21,11 @@ class Kept(context: Context) {
     var listening: Boolean
         get() = store.getBoolean("listening", false)
         set(value) = store.edit { putBoolean("listening", value) }
+
+    /** The device's token while Jarvis may call this phone, else "". */
+    var token: String
+        get() = store.getString("token", null)?.let(Sealed::open) ?: ""
+        set(value) = store.edit { if (value.isEmpty()) remove("token") else putString("token", Sealed.seal(value)) }
 
     /** The page's theme the last time, so the app opens in the same colours; null before the page said. */
     var dark: Boolean?

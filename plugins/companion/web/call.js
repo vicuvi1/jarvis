@@ -233,6 +233,7 @@ function endCall() {
   const { rang } = call;
   if (!rang) localStorage.removeItem(LISTEN);
   stopCall();
+  if (rang && inApp) tellApp({ do: "done" }); // the call may have been taken over the lock screen
   if (rang) listenAgain();
 }
 

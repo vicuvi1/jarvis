@@ -9,6 +9,7 @@
     <color name="muted">#555b74</color>
     <color name="accent">#5544d5</color>
     <color name="ink">#ffffff</color>
+    <color name="success">#2c6620</color>
     <color name="danger">#a5301a</color>
 
     <!-- The same in both themes: what shows before the page does, in the page's own look -->

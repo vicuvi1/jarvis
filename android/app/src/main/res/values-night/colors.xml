@@ -9,5 +9,6 @@
     <color name="muted">#b9bbcf</color>
     <color name="accent">#bbb3ff</color>
     <color name="ink">#161429</color>
+    <color name="success">#a9dc9b</color>
     <color name="danger">#f2a08a</color>
 </resources>
