@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [5]
+        part: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -66,4 +66,4 @@ jobs:
         run: |
           $files = Get-ChildItem tests -Recurse -Filter "test_*.py" | Sort-Object FullName
           $mine = for ($i = ${{ matrix.part }}; $i -lt $files.Count; $i += 6) { Resolve-Path -Relative $files[$i].FullName }
-          python -m pytest -v -o faulthandler_timeout=240 -p no:cacheprovider -n 3 --dist loadfile -m "not needs_models and not needs_hardware and not network" $mine
+          python -m pytest -q -p no:cacheprovider -n 3 --dist loadfile -m "not needs_models and not needs_hardware and not network" $mine

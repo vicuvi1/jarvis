@@ -184,7 +184,8 @@ async def test_it_checks_every_four_hours_and_soon_after_a_start(updates, monkey
             await updates.keep_checking()
         return len(FakeGitHub.requests)
 
-    monkeypatch.setattr(module.asyncio, "sleep", no_wait)
+    # Only for this plugin: with a sleep that never waits, any other loop of Jarvis that wakes up now would spin forever
+    monkeypatch.setattr(module, "asyncio", SimpleNamespace(**vars(asyncio) | {"sleep": no_wait}))
     assert await asked_after(0.5) == 0 and sleeps == [60, 900, 900, 900]
     assert await asked_after(2) == 1  # Jarvis just started: an hour is enough
     FakeGitHub.error = aiohttp.ClientError()

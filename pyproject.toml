@@ -61,6 +61,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+faulthandler_timeout = 300  # a test that hangs says where
 markers = [
     "windows_only: needs the Windows API; skipped on other systems",
     "needs_models: loads a speech or voice model file (Parakeet, Kokoro, Silero...); not in CI",

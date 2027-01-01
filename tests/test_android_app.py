@@ -325,16 +325,6 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
             await phone.picture(name)
             phone.check(not (out := await phone.page(STICKS_OUT)), f"sticks out in {name}: {out}")
 
-        await phone.page("history.back()")
-        await asyncio.sleep(1)
-        await phone.page("setLook('theme', 'light'); document.head.insertAdjacentHTML('beforeend', '<style id=probe></style>')")
-        for name, css in {"base": "", "chat-opaque": "#chat{background:var(--bg)}", "base2": "", "app-opaque": "#app{background:var(--bg)}",
-                          "base3": "", "dock-layer": "#dock{will-change:transform}", "chat-layer": "#chat{will-change:transform}",
-                          "fill": "#chat::after{content:'';flex:1 0 auto;background:var(--bg)}"}.items():
-            await phone.page(f"document.getElementById('probe').textContent = {css!r}")
-            await asyncio.sleep(1.5)
-            await phone.picture("strip-" + name)
-
         # The app is updated, and Android closes it for that: it waits for calls without having been opened
         before_the_update = set(companion.app_lines)
         assert "Success" in await phone.adb("install", "-r", "-g", APK)
