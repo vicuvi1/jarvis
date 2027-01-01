@@ -1125,9 +1125,22 @@ def test_the_panel_on_the_pc_shows_the_steps_the_code_and_the_phones():
         page.click("text=Show Jarvis's code")
         page.wait_for_selector("#phone-code svg")
         expect(page.locator("#phone-code")).to_contain_text("123 456")
+        page.evaluate("answer => window.sampleAnswers.phone = answer", ready | {"ringing": True})
+        page.click("#phone-call")
+        expect(page.locator("#phone-rang")).to_have_text("Your phone is ringing…")
+        page.evaluate("answer => window.sampleAnswers.phone = answer", ready | {"rang": "missed"})
+        expect(page.locator("#phone-rang")).to_contain_text("Nobody answered")
+        page.evaluate("answer => window.sampleAnswers.phone = answer", ready | {"calls": [
+            {"ok": True, "text": "The page answers.", "fix": ""}, {"ok": False, "text": "The firewall blocks Jarvis.", "fix": "unblock"},
+            {"ok": None, "text": "Pixel doesn't answer now.", "fix": ""}]})
+        page.click("#phone-check-calls")
+        expect(page.locator("#phone-checks li")).to_have_count(3)
+        assert [mark.get_attribute("aria-label") for mark in page.locator("#phone-checks i").all()] == ["Works", "Doesn't work", "Not sure"]
+        page.click("text=Let my devices in")
         page.click("text=Disconnect")
         calls = page.evaluate("window.calls.filter(call => call[0] === 'phone').map(call => call.slice(1, 3))")
         assert calls[0] == [] and ["check", None] in calls and ["pair", None] in calls and ["unpair", 3] in calls
+        assert ["call", None] in calls and ["calls", None] in calls and ["unblock", None] in calls
         assert errors == []
         browser.close()
 

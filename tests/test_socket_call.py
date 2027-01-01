@@ -120,7 +120,7 @@ async def test_talking_over_jarvis_works_over_the_socket_too(desk):  # noqa: F81
 async def test_when_jarvis_called_it_says_why_first(desk):  # noqa: F811
     Hears.lines = ["What time is it?"]
     phone = SocketPhone(desk.engine)
-    assert await phone.call(first_words="Your laundry is done.")
+    assert await phone.call(first_words=lambda: "Your laundry is done.")
     await until(phone.hears_jarvis)
     await until(lambda: phone.states()[-1] == "listening", 12)
     assert phone.states() == ["listening", "speaking", "listening"]

@@ -94,13 +94,14 @@ def signature(endpoint: str, key: ec.EllipticCurvePrivateKey, now: float | None 
     return f"vapid t={signed}.{to_text(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}, k={to_text(public_bytes(key))}"
 
 
-async def send(client: httpx.AsyncClient, subscription: dict, note: dict, key: ec.EllipticCurvePrivateKey) -> str:
+async def send(client: httpx.AsyncClient, subscription: dict, note: dict, key: ec.EllipticCurvePrivateKey,
+               keep_secs: int = KEPT_SECS) -> str:
     """Send {title, body, tab} to one phone. "sent", "gone" (that phone doesn't want it any more) or "failed"."""
     body = encrypt(json.dumps(note).encode(), subscription["p256dh"], subscription["auth"])
     try:
         answer = await client.post(subscription["endpoint"], content=body, headers={
             "Authorization": signature(subscription["endpoint"], key), "Content-Encoding": "aes128gcm",
-            "Content-Type": "application/octet-stream", "TTL": str(KEPT_SECS), "Urgency": "high"})
+            "Content-Type": "application/octet-stream", "TTL": str(keep_secs), "Urgency": "high"})
     except httpx.HTTPError:
         return "failed"
     if answer.status_code in GONE:

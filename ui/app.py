@@ -1617,10 +1617,10 @@ class JarvisApp:
         self.send({"type": "update", **more})
 
     def phone(self, action: str = "", device_id: int | None = None) -> dict | None:
-        """The panel "Your phone" (plugins/companion panel()): its state, after "check", "pair",
-        "unpair" or "test". None while the companion plugin isn't running."""
+        """The panel "Your phone" (plugins/companion panel(), which knows the actions). None while the
+        companion plugin isn't running."""
         plugin = self.plugin("companion")
-        if not plugin or not self.engine or action not in ("", "check", "pair", "unpair", "test"):
+        if not plugin or not self.engine:
             return None
         try:
             return self.engine.run(plugin.panel(action, device_id), timeout=PHONE_WAIT_SECS)

@@ -53,6 +53,19 @@ def duration_seconds(amount: str, unit: str) -> int | None:
     return None if number is None else number * UNIT_SECONDS[unit.lower()]
 
 
+def spoken_length(groups: dict) -> int | None:
+    """The seconds of a LENGTH; None when it isn't one we can read (Claude gets it)."""
+    seconds = duration_seconds(groups["amount"], groups["unit"])
+    if seconds and groups.get("half"):
+        seconds += UNIT_SECONDS[groups["unit"].lower()] // 2
+    elif seconds and groups.get("amount2"):
+        if UNIT_SECONDS[groups["unit2"].lower()] >= UNIT_SECONDS[groups["unit"].lower()]:
+            return None
+        more = duration_seconds(groups["amount2"], groups["unit2"])
+        seconds = seconds + more if more else None
+    return seconds or None
+
+
 def say_duration(seconds: int) -> str:
     """125 -> "2 minutes 5 seconds"."""
     parts = []
@@ -504,20 +517,8 @@ class TimersPlugin(BasePlugin):
         self.stop_ringing()
         return "Alarm off."
 
-    def length(self, groups: dict) -> int | None:
-        """The seconds of a spoken length; None when it isn't one we can read (Claude gets it)."""
-        seconds = duration_seconds(groups["amount"], groups["unit"])
-        if seconds and groups.get("half"):
-            seconds += UNIT_SECONDS[groups["unit"].lower()] // 2
-        elif seconds and groups.get("amount2"):
-            if UNIT_SECONDS[groups["unit2"].lower()] >= UNIT_SECONDS[groups["unit"].lower()]:
-                return None
-            more = duration_seconds(groups["amount2"], groups["unit2"])
-            seconds = seconds + more if more else None
-        return seconds or None
-
     async def timer_intent(self, match: IntentMatch) -> str | None:
-        seconds = self.length(match.groups)
+        seconds = spoken_length(match.groups)
         if not seconds:
             return None
         said = self.start_timer(seconds, match.groups.get("label") or "")
@@ -526,7 +527,7 @@ class TimersPlugin(BasePlugin):
 
     async def wake_in_intent(self, match: IntentMatch) -> str | None:
         """An alarm, not a timer: it rings, and Windows wakes the PC for it."""
-        seconds = self.length(match.groups)
+        seconds = spoken_length(match.groups)
         if not seconds:
             return None
         due = (datetime.now() + timedelta(seconds=seconds)).replace(microsecond=0)
@@ -534,7 +535,7 @@ class TimersPlugin(BasePlugin):
         return f"Alarm set for {when_text(due)}, in {say_duration(seconds)}."
 
     async def reminder_in_intent(self, match: IntentMatch) -> str | None:
-        seconds = self.length(match.groups)
+        seconds = spoken_length(match.groups)
         if not seconds:
             return None
         what = match.groups["what"]

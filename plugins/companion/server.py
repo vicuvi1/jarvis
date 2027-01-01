@@ -35,6 +35,7 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/sw.js": ("sw.js", "text/javascript"), "/icon.svg": ("icon.svg", "image/svg+xml"),
           "/theme.js": ("theme.js", "text/javascript"), "/in-app.js": ("in-app.js", "text/javascript"), "/call.js": ("call.js", "text/javascript"),
           "/timing.js": ("timing.js", "text/javascript"), "/line-sound.js": ("line-sound.js", "text/javascript"),
+          "/ring.js": ("ring.js", "text/javascript"),
           **{f"/fonts/SourceSerif4-{name}.woff2": (f"fonts/SourceSerif4-{name}.woff2", "font/woff2")
              for name in ("Latin", "LatinExt", "Italic-Latin", "Italic-LatinExt")}}
 HEADERS = {
@@ -45,6 +46,8 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
+# A notification can't know the token: declining a call needs only the ring's own secret id
+WITHOUT_TOKEN = {"/api/pair", "/api/ring/decline"}
 PER_MINUTE = 150
 PAIR_PER_MINUTE = 5
 MAX_TEXT = 1000
@@ -100,7 +103,7 @@ def make_app(companion) -> web.Application:
             return problem(421, "Unknown host")
         if not limit.allows(request.remote or "?"):
             return problem(429, "Too many requests")
-        if request.path.startswith("/api/") and request.path != "/api/pair":
+        if request.path.startswith("/api/") and request.path not in WITHOUT_TOKEN:
             token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
             device = companion.devices.find(token) if token else None
             if not device and request.path in ("/api/call/ws", "/api/call/live"):
@@ -111,6 +114,7 @@ def make_app(companion) -> web.Application:
             if not limit.allows(f"device {device['id']}"):
                 return problem(429, "Too many requests")
             request["device"] = device
+            companion.addresses[device["id"]] = request.remote
         response = await handler(request)
         response.headers.update({k: v for k, v in HEADERS.items() if k not in response.headers})
         return response
@@ -379,6 +383,15 @@ def make_app(companion) -> web.Application:
                                                     offer.get("by_name") is True)
         return web.json_response(payload, status=status)
 
+    async def ring_answer(request: web.Request):
+        """The user takes Jarvis's call; the page then calls like any other time (call.js)."""
+        says = companion.take_ring(request["device"], str((await body(request)).get("id", "")))
+        return problem(410, "It stopped ringing.") if says is None else web.json_response({"says": says})
+
+    async def ring_decline(request: web.Request):
+        companion.ringer.decline(str((await body(request)).get("id", "")))
+        return web.json_response({"ok": True})
+
     async def call_live(request: web.Request):
         """A live call over the page's own connection, for when the direct line (WebRTC) doesn't join:
         the phone sends 16 kHz sound and gets Jarvis's voice and the call's state (voice/live_call.py)."""
@@ -416,6 +429,7 @@ def make_app(companion) -> web.Application:
         device = request["device"]
         if companion.ctx.is_private():
             return problem(403, "Private chat is on at the PC, so phone calls are paused.")
+        companion.last_way = "turns"
         ws = web.WebSocketResponse(heartbeat=BEAT_SECS, max_msg_size=MAX_AUDIO + 1024)
         await ws.prepare(request)
         companion.register_socket(device["id"], ws)
@@ -541,6 +555,8 @@ def make_app(companion) -> web.Application:
     app.router.add_post("/api/call/timing", call_timing)
     app.router.add_get("/api/call/ws", call_ws)
     app.router.add_get("/api/call/live", call_live)
+    app.router.add_post("/api/ring/answer", ring_answer)
+    app.router.add_post("/api/ring/decline", ring_decline)
     app.router.add_post("/api/call/offer", call_offer)
     app.router.add_post("/api/feedback/open", feedback_open)
     app.router.add_post("/api/feedback", feedback)

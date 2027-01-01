@@ -10,6 +10,7 @@ import httpx
 
 from core.alerts import Alert, for_phone
 from core.idle import seconds_since_input
+from core.loops import spawn
 from core.plugin import BasePlugin, Tool, ToolResult
 
 SERVER = "https://ntfy.sh"
@@ -18,6 +19,7 @@ TOPIC = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 NO_TOPIC = ("The phone isn't set up yet: install the ntfy app, subscribe to a topic, and enter "
             "the same topic in Jarvis settings under the phone plugin.")
 NOT_SENT = "Sending to the phone didn't work (ntfy said no or couldn't be reached)."
+CALLING = "Jarvis is calling you. Open Jarvis on your phone to answer."
 WAITING_SOURCES = ("job", "protocol", "schedule")
 
 
@@ -33,10 +35,12 @@ class PhonePlugin(BasePlugin):
         self.unsubscribe = self.ctx.bus.subscribe("announce", self.forward, background=True)
         self.unsubscribe_approvals = self.ctx.bus.subscribe("approvals", self.on_approvals,
                                                             background=True)
+        self.unsubscribe_rings = self.ctx.bus.subscribe("phone_rings", self.on_ring)
 
     async def teardown(self):
         self.unsubscribe()
         self.unsubscribe_approvals()
+        self.unsubscribe_rings()
 
     def topic(self) -> str:
         topic = (self.ctx.settings.get("topic") or "").strip()
@@ -45,11 +49,24 @@ class PhonePlugin(BasePlugin):
     def not_ready(self) -> str | None:
         return None if self.topic() else NO_TOPIC
 
-    async def push(self, text: str):
+    async def on_ring(self, call: dict):
+        """Jarvis rings the phone (plugins/companion/ring.py): ntfy's most urgent kind, which also gets
+        through a silent phone when the user allowed that. Never why it calls: a topic isn't secret enough."""
+        if self.topic():
+            call["taken"].append("ntfy")
+            spawn(self.push_ring(), "ringing over ntfy")
+
+    async def push_ring(self):
+        try:
+            await self.push(CALLING, {"Priority": "urgent", "Tags": "telephone_receiver"})
+        except PushFailed as error:
+            self.ctx.log.warning(str(error))
+
+    async def push(self, text: str, headers: dict | None = None):
         try:
             async with httpx.AsyncClient(timeout=10) as client:
                 response = await client.post(f"{SERVER}/{self.topic()}", content=text.encode(),
-                                             headers={"Title": "Jarvis"})
+                                             headers={"Title": "Jarvis", **(headers or {})})
         except httpx.HTTPError as error:
             raise PushFailed(f"ntfy failed ({type(error).__name__})") from None
         if response.status_code >= 400:

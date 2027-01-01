@@ -398,7 +398,7 @@ def sent(monkeypatch):
     """What would have gone to the push service."""
     notes, answer = [], SimpleNamespace(result="sent")
 
-    async def send(client, subscription, note, key):
+    async def send(client, subscription, note, key, keep_secs):
         notes.append(note)
         return answer.result
 

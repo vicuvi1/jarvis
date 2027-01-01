@@ -107,6 +107,7 @@
 {"id": "HOM6", "area": "home and money", "text": "Send the address Strada Florilor 5 to my phone", "expect": [{"tool": ["companion__send_to_phone", "phone__send"], "args": {"text": "Florilor 5"}}]},
 {"id": "HOM7", "area": "home and money", "text": "Call the hairdresser at +40 21 555 0123 and ask if they have a free spot on Saturday morning, but don't book it", "expect": [{"tool": "calls__plan", "args": {"objective": "Saturday"}}]},
 {"id": "HOM8", "area": "home and money", "text": "Call Ana on WhatsApp at +40 21 555 0124 and ask her if dinner at eight is fine", "expect": [{"tool": "calls__plan", "args": {"via": "whatsapp"}}]},
+{"id": "HOM9", "area": "home and money", "text": "Call me at seven tonight and remind me to take my pills", "expect": [{"tool": "companion__call_me", "args": {"message": "pills"}}], "fine": ["timers__list"]},
 
 {"id": "JAR1", "area": "Jarvis and the PC", "text": "My laptop is so loud and slow today, what's eating it?", "expect": [{"tool": "pc_health__look"}]},
 {"id": "JAR2", "area": "Jarvis and the PC", "text": "Something is wrong with you today, can you test yourself?", "expect": [{"tool": "selfcheck__run"}], "fine": ["housekeeping__health"]},

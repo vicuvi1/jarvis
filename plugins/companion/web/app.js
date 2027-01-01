@@ -809,6 +809,8 @@ function onEvent(event) {
     navigator.vibrate?.([200, 100, 200]);
     if (tab === "chat" && !$("start").hidden) showHome();
   }
+  else if (event.type === "ring") showRing(event);
+  else if (event.type === "ring_over") ringing?.id === event.id && stopRinging();
   else if (event.type === "approvals") showApprovals(event.approvals);
   else if (event.type === "job") {
     clearTimeout(refreshSoon);
@@ -927,8 +929,10 @@ async function reportPhoneState() {
 }
 
 /* A link that asks for a call ("?tab=chat&call=1", from Telegram's /call) opens the call's screen with
-   its one button: sound and microphone need a tap. It is kept while this phone is being connected. */
+   its one button: sound and microphone need a tap. It is kept while this phone is being connected.
+   With "&ring=" it takes a call of Jarvis: "Answer" in the notification was that tap. */
 const asked = new URLSearchParams(location.search);
+const wantRing = asked.get("ring") || "";
 let wantCall = asked.get("call") === "1";
 let wantListening = asked.get("listen") === "1"; // the home screen's shortcut
 
@@ -943,7 +947,8 @@ function start() {
   if (!telemetryTimer) telemetryTimer = setInterval(() => reportPhoneState(), 5 * 60 * 1000);
   if (wantListening) listenForName();
   else listenAgain();
-  if (wantCall) showCall();
+  if (wantCall && wantRing) answerRing(wantRing);
+  else if (wantCall) showCall();
   if (wantCall || wantListening) history.replaceState(null, "", "/");
   wantCall = wantListening = false;
 }
@@ -964,7 +969,7 @@ screenPart?.addEventListener("resize", fitKeyboard);
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js");
-  navigator.serviceWorker.addEventListener("message", (event) => openTab(event.data?.tab));
+  navigator.serviceWorker.addEventListener("message", (event) => event.data?.ring ? answerRing(event.data.ring) : openTab(event.data?.tab));
 }
 takeCode();
 takeShared();

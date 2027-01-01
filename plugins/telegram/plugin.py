@@ -273,6 +273,7 @@ class TelegramPlugin(BasePlugin):
         self.unsubscribe = [
             self.ctx.bus.subscribe("reply", self.on_reply, background=True),
             self.ctx.bus.subscribe("phone", self.to_my_phone, background=True),
+            self.ctx.bus.subscribe("phone_rings", self.on_ring),
             self.ctx.bus.subscribe("show_media", self.media_to_my_phone, background=True),
             self.ctx.bus.subscribe("approvals", self.on_approvals),
         ]
@@ -986,6 +987,14 @@ class TelegramPlugin(BasePlugin):
         nobody answered). Only ever the owner's chat, so it needs no yes."""
         if self.token() and self.owner() is not None:
             await self.tell(self.owner(), text)
+
+    async def on_ring(self, call: dict):
+        """Jarvis rings the phone (plugins/companion/ring.py): the owner's chat gets a button that answers."""
+        if self.token() and self.owner() is not None:
+            call["taken"].append("Telegram")
+            spawn(self.call("sendMessage", {
+                "chat_id": self.owner(), "text": f"📞 Jarvis is calling. {call['words']}".strip(),
+                "reply_markup": {"inline_keyboard": [[{"text": "Answer", "url": call["url"]}]]}}), "ringing over Telegram")
 
     async def media_to_my_phone(self, media: dict):
         """Bus topic "show_media": a picture or video Jarvis made goes to the user's own chat

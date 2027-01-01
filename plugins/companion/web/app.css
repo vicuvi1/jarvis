@@ -484,7 +484,24 @@ dialog.leaving::backdrop { animation: fade 0.18s reverse forwards; }
 @keyframes breathe { 50% { transform: scale(1.12); opacity: 0.6; } }
 .nearby #call-words { max-width: 34ch; color: var(--soft); font: 400 var(--fs-title)/1.5 var(--serif); }
 
+/* Jarvis calls this phone: who and why in the middle, the two answers where the thumbs are */
+#ring-screen { position: fixed; inset: 0; width: 100%; height: 100%; padding: calc(24px + var(--safe-top)) 28px calc(40px + var(--safe-bottom)); background: var(--bg); animation: rise 0.3s var(--ease); }
+#ring-screen[open] { display: flex; flex-direction: column; }
+#ring-screen.leaving { animation: rise 0.18s ease-in reverse forwards; }
+.ring-who { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; }
+.ring-who .mark { flex: none; width: min(30vw, 20dvh, 120px); height: auto; aspect-ratio: 1; margin: auto 0 0; color: var(--accent); animation: think 1.7s ease-in-out infinite; }
+#ring-name { margin: 28px 0 0; font: 400 var(--fs-display)/1.2 var(--serif); text-align: center; }
+#ring-words { max-width: 30ch; margin: 12px 0 auto; color: var(--soft); font-size: var(--fs-title); line-height: 1.45; text-align: center; overflow-wrap: anywhere; }
+.ring-answers { flex: none; display: flex; justify-content: space-between; max-width: 340px; width: 100%; margin: 0 auto; padding-top: 16px; }
+.ring-answers button { display: grid; justify-items: center; gap: 10px; min-width: 96px; padding: 0; border: 0; background: none; color: var(--soft); font-size: var(--fs-ui); font-weight: 600; }
+.ring-answers i { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; background: var(--danger); color: var(--bg); transition: transform 0.15s var(--ease); }
+#ring-answer i { background: var(--success); }
+.ring-answers button:active i { transform: scale(0.93); }
+.ring-answers svg { width: 32px; height: 32px; }
+
 @media (max-height: 520px) {
+  .ring-who .mark { display: none; }
+  .ring-answers i { width: 56px; height: 56px; }
   #start .mark, .day { display: none; }
   #hello { margin-top: 0; font-size: var(--fs-heading); }
   #call-shape { width: 20dvh; margin-top: 0; }

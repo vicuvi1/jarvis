@@ -19,7 +19,9 @@ const call = { on: false, id: null, stream: null, context: null, meter: null, re
                startedAt: 0, loudAt: 0, quietSince: 0, floor: 0.01, timer: null, lock: null, timeout: null,
                ws: null, turn: null, orphan: null, lastReply: "", player: null, playing: null, sound: null,
                audioAbort: null, line: null, small: false, live: null, byName: false, spokeAt: 0, bargeSince: 0,
-               mode: "", attempt: null, calling: null, socketTry: null, abort: null, told: false, path: "", away: false };
+               mode: "", attempt: null, calling: null, socketTry: null, abort: null, told: false, path: "", away: false,
+               rang: false, says: "" };
+// rang: Jarvis called (ring.js); says: what it still has to say first, when the call takes turns
 // mode: "live" (the line) or "turns" (voice messages), "" before either; path: the same in words, for the screen
 const QUIET_MS = 1000;
 const LONGEST_MS = 30000;
@@ -138,6 +140,7 @@ async function goLive(mine) {
     call.live = line;
     call.mode = "live";
     call.away = false;
+    call.says = ""; // over the line Jarvis says it itself
     showPath("Live");
     if (call.byName) setTimeout(() => call.live === line && line.muted() && toast("Tap the screen once, so you can hear Jarvis."), 1000);
   }
@@ -182,7 +185,10 @@ async function takeTurns(mine = call.id) {
   showPath("Taking turns");
   startMeter();
   openCallSocket();
-  callListen();
+  const says = call.says;
+  call.says = "";
+  if (says) callSpeak(says);
+  else callListen();
 }
 
 /* Listening for the name goes on until it is switched off: also after the page was closed or another
@@ -221,10 +227,13 @@ function dropOwnMic() {
   call.stream = call.meter = null;
 }
 
-/* The user ended it, so it doesn't start again by itself. */
+/* The user ended it, so it doesn't start again by itself. After a call of Jarvis a phone that listened for
+   the name goes on with that. */
 function endCall() {
-  localStorage.removeItem(LISTEN);
+  const { rang } = call;
+  if (!rang) localStorage.removeItem(LISTEN);
   stopCall();
+  if (rang) listenAgain();
 }
 
 /* The socket */
@@ -450,10 +459,13 @@ async function callSpeak(text) {
 
 /* Starting and ending */
 
-async function startCall(byName = false) {
+/* rang: Jarvis called; a promise of what it says first, "" when it doesn't ring any more. */
+async function startCall(byName = false, rang = null) {
   if (call.on) return;
   call.on = true;
   call.byName = byName;
+  call.rang = Boolean(rang);
+  call.says = "";
   call.told = call.away = false;
   call.abort = new AbortController();
   $("call-settings").hidden = true;
@@ -475,7 +487,14 @@ async function startCall(byName = false) {
   $("hang-up-label").textContent = byName ? "Stop listening" : "End call";
   if (!(await openMic(mine))) return;
   await call.context?.resume().catch(() => {});
+  const says = rang && (await rang);
   if (call.id !== mine) return;
+  if (rang && !says) {
+    endCall();
+    closeLayer($("call-screen"));
+    return toast("It stopped ringing.");
+  }
+  if (rang) callWords((call.says = says));
   if (!byName) startMeter();
   $("call-hide").hidden = false;
   $("call-bar").hidden = $("call-screen").open;

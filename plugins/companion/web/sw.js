@@ -1,7 +1,7 @@
 /* Keeps only the page's shell for "Add to home screen", never any data (no offline copies), and
    shows the notifications Jarvis sends while the page is closed. */
-const CACHE = "jarvis-shell-25";
-const SHELL = ["/", "/app.css", "/in-app.js", "/theme.js", "/phone.js", "/scenes.js", "/wave.js", "/control.js", "/live.js", "/timing.js", "/line-sound.js", "/call.js", "/app.js", "/answer.js", "/icon.svg", "/icon-180.png", "/icon-192.png",
+const CACHE = "jarvis-shell-26";
+const SHELL = ["/", "/app.css", "/in-app.js", "/theme.js", "/phone.js", "/scenes.js", "/wave.js", "/control.js", "/live.js", "/timing.js", "/line-sound.js", "/call.js", "/ring.js", "/app.js", "/answer.js", "/icon.svg", "/icon-180.png", "/icon-192.png",
   "/manifest.json", "/fonts/Urbanist-Latin.woff2", "/fonts/Urbanist-LatinExt.woff2", "/fonts/SourceSerif4-Latin.woff2",
   "/fonts/SourceSerif4-LatinExt.woff2", "/fonts/SourceSerif4-Italic-Latin.woff2", "/fonts/SourceSerif4-Italic-LatinExt.woff2"];
 
@@ -31,18 +31,40 @@ async function fromPc(request) {
 self.addEventListener("push", (event) => {
   let note = {};
   try { note = event.data.json(); } catch { /* shown without words below */ }
-  event.waitUntil(self.registration.showNotification(note.title || "Jarvis", {
+  event.waitUntil(note.ring ? ringOut(note) : self.registration.showNotification(note.title || "Jarvis", {
     body: note.body || "Something is waiting for you.", icon: "/icon-192.png", badge: "/badge.png", data: { tab: note.tab || "home" },
+    ...(note.tag ? { tag: note.tag, renotify: true } : {}),
   }));
 });
 
+/* Jarvis calls: the notification sounds and buzzes again and again, until it is answered, wiped away or
+   over. When the page is on the screen it rings itself (ring.js). */
+async function ringOut(note) {
+  const until = Date.now() + note.secs * 1000;
+  for (let first = true; Date.now() < until; first = false) {
+    const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (pages.some((page) => page.visibilityState === "visible")) return;
+    if (!first && !(await self.registration.getNotifications({ tag: "ring" })).length) return;
+    await self.registration.showNotification(note.title, {
+      body: note.body, icon: "/icon-192.png", badge: "/badge.png", tag: "ring", renotify: true, requireInteraction: true,
+      vibrate: [700, 400, 700, 400, 700], data: { ring: note.ring },
+      actions: [{ action: "decline", title: "Decline" }, { action: "answer", title: "Answer" }],
+    });
+    await new Promise((done) => setTimeout(done, 5000));
+  }
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const tab = event.notification.data?.tab || "home";
+  const { ring, tab = "home" } = event.notification.data || {};
+  if (ring && event.action === "decline") {
+    const no = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: ring }) };
+    return event.waitUntil(fetch("/api/ring/decline", no).catch(() => {}));
+  }
   event.waitUntil((async () => {
     const [page] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (!page) return self.clients.openWindow(`/?tab=${encodeURIComponent(tab)}`);
-    page.postMessage({ tab });
+    if (!page) return self.clients.openWindow(ring ? `/?call=1&ring=${encodeURIComponent(ring)}` : `/?tab=${encodeURIComponent(tab)}`);
+    page.postMessage({ tab, ring });
     return page.focus();
   })());
 });

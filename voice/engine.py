@@ -16,6 +16,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable
+from contextlib import suppress
 from difflib import SequenceMatcher
 from functools import partial
 
@@ -2215,8 +2216,9 @@ class VoiceEngine:
     async def _on_live_call(self, event: dict):
         """The user calls Jarvis from a paired phone (plugins/companion). event: device, offer (WebRTC) or
         socket (send, close: the page's own connection), address, ask(words, request_id), by_name (the
-        phone only waits for "Jarvis"), first_words (Jarvis called and says why). It gets "answer" (for
-        an offer) and "call"; without a call the phone calls the older way."""
+        phone only waits for "Jarvis"), first_words() (what Jarvis says first when it was Jarvis who
+        called, "" when it wasn't). It gets "answer" (for an offer) and "call"; without a call the phone
+        calls the older way."""
         if self.private or self.switching_privacy or not self.brain or not self.started_with:
             return
         settings, http, call = self.started_with[0], aiohttp.ClientSession(), None
@@ -2254,11 +2256,14 @@ class VoiceEngine:
         if call:
             await call.connection.disconnect()
 
-    async def _speak_first(self, device: int, call, words: str):
+    async def _speak_first(self, device: int, call, first_words: Callable[[], str]):
         """Jarvis called the phone and the user picked up: Jarvis says why it calls. The voice is heard on
-        the phone only, and what the user then says is an ordinary question of this call."""
-        await asyncio.wait_for(call.joined.wait(), JOIN_CALL_SECS)
-        if not await self._quiet_moment() or self.live_calls.get(device) is not call or call.asked:
+        the phone only, and what the user then says is an ordinary question of this call. The words are
+        taken only once they can be said: a line that never joins leaves them to the next one."""
+        with suppress(TimeoutError):
+            await asyncio.wait_for(call.joined.wait(), JOIN_CALL_SECS)
+        if (not call.joined.is_set() or not await self._quiet_moment() or self.live_calls.get(device) is not call
+                or call.asked or not (words := first_words())):
             return
         self.quiet_contexts.clear()
         self.answering_phone = True
