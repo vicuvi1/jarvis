@@ -40,6 +40,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -55,6 +57,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          mkdir -p "$ANDROID_AVD_HOME"
           yes | "$tools/sdkmanager" emulator platform-tools "system-images;android-35;google_apis;x86_64" > /dev/null
           echo no | "$tools/avdmanager" create avd -n phone -k "system-images;android-35;google_apis;x86_64" -d pixel_7
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
@@ -66,7 +69,7 @@ jobs:
       - name: The phone is on
         timeout-minutes: 8
         run: |
-          adb wait-for-device
+          timeout 90 adb wait-for-device || { cat emulator.txt; exit 1; }
           until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
           adb shell "wm size 1080x2316; wm density 450; settings put global window_animation_scale 0; settings put secure show_ime_with_hard_keyboard 0"
       - name: The app on the phone
@@ -76,5 +79,6 @@ jobs:
       - name: What the phone showed
         if: always()
         run: |
+          tail -30 emulator.txt || true
           tail -60 pictures/log.txt || true
           for one in pictures/*.jpg; do echo "PICTURE $one $(base64 -w0 "$one")"; done
