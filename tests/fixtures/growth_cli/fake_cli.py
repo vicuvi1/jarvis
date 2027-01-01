@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -52,7 +53,11 @@ def play(case):
         signal.signal(signal.SIGTERM, signal.SIG_IGN if case == "stuck" else leave)
         out.write(f"{os.getpid()} {child.pid}\n".encode())
         out.flush()
-        sys.stdin.readline()
+        # Not a blocking read here: a signal that comes just before one is only heard after it, which is never
+        closed = threading.Event()
+        threading.Thread(target=lambda: (os.read(0, 1), closed.set()), daemon=True).start()
+        while not closed.wait(0.1):
+            pass
         if case == "polite":
             leave()
         time.sleep(120)
