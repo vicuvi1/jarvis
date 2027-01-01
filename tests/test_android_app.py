@@ -133,6 +133,14 @@ class Android:
 STICKS_OUT = """[...document.querySelectorAll("body *")].filter((one) => one.checkVisibility() &&
     (one.getBoundingClientRect().right > innerWidth + 1 || one.getBoundingClientRect().left < -1) &&
     !one.closest("svg, .sheet, #drawer, .chips")).map((one) => one.id || one.outerHTML.slice(0, 80)).slice(0, 5)"""
+ANSWER = ("Three hotels fit.\\n---\\n| Hotel | Price | Walk |\\n|---|---|---|\\n| The Grand | 92 € | 4 min |\\n"
+          "| Old Town | 78 € | 11 min |\\n\\n**The Grand** is closest to the station.")
+# What the phone shows in the last pictures: a chat, the same in the dark, the menu
+LOOKS = {
+    "chat": f"""addMessage('user', 'Find me a hotel near the station'); addMessage('jarvis', '{ANSWER}')""",
+    "chat-dark": "setLook('theme', 'dark')",
+    "menu-dark": "document.getElementById('menu-button').click()",
+}
 
 
 async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion, app, monkeypatch):  # noqa: F811
@@ -161,8 +169,12 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.shell(f"dumpsys deviceidle whitelist +{APP}")
         await phone.shell(f"am start -n {APP}/app.jarvis.phone.MainActivity")
         await phone.until_front("SetupActivity")
+        field = None
+        for _ in range(20):
+            if field := next(((x, y) for text, x, y in await phone.nodes() if ".ts.net" in text), None):
+                break
+            await asyncio.sleep(0.5)
         await phone.picture("setup")
-        field = next(((x, y) for text, x, y in await phone.nodes() if ".ts.net" in text), None)
         assert field, "the field for the address"
         await phone.shell(f"input tap {field[0]} {field[1]}")
         await phone.shell(f"input text http://127.0.0.1:{port}")
@@ -186,7 +198,7 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         rings, _ = await companion.ringer.ring("The laundry is done.")
         assert rings
         await phone.until_front("RingActivity")
-        await asyncio.sleep(1)
+        await phone.sees("Answer")
         await phone.picture("rings-locked")
         phone.check("The laundry is done." not in [text for text, *_ in await phone.nodes()], "a locked phone shows why Jarvis calls")
         await phone.tap("Answer")
@@ -212,10 +224,9 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.tap("Decline")
         await until(lambda: companion.ringer.last.state == "declined", 20)
         assert await companion.notify("Your timer is over.") == 1
+        await phone.shell("locksettings clear --old 1234")
         await phone.shell("input keyevent WAKEUP")
         await phone.shell("wm dismiss-keyguard")
-        await phone.shell("input text 1234")
-        await phone.shell("input keyevent 66")
         await asyncio.sleep(2)
         await phone.shell("cmd statusbar expand-notifications")
         await asyncio.sleep(2)
@@ -229,10 +240,30 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.picture("rings-in-use")
         shown = await phone.shell("dumpsys notification --noredact")
         phone.check("CallStyle" in shown and "channel=calls" in shown, "no call banner while the phone is in use")
+        phone.check("RingActivity" not in await phone.in_front(), "the call takes the whole screen of a phone in use")
         companion.ringer.decline(companion.ringer.now.id)
         await asyncio.sleep(2)
         left = (await phone.shell("dumpsys notification --noredact")).split("Notification List:")[-1].split("mArchive")[0]
         phone.check("channel=calls" not in left, "the call goes on ringing after it was declined")
+
+        # The other way round: the user calls Jarvis
+        before = len(calls)
+        await phone.shell(f"am start -n {APP}/app.jarvis.phone.MainActivity")
+        await phone.until_front("MainActivity")
+        await phone.page_until("document.readyState === 'complete' && typeof call !== 'undefined' && !document.hidden")
+        await phone.page("document.getElementById('call').click()")
+        await until(lambda: len(calls) > before and calls[-1].joined.is_set(), 40)
+        await phone.page_until("call.on && call.live ? 'yes' : ''")
+        await asyncio.sleep(2)
+        await phone.picture("called-jarvis")
+        phone.check(not (out := await phone.page(STICKS_OUT)), f"sticks out in the user's own call: {out}")
+        await phone.page("document.getElementById('hang-up').click()")
+        await until(lambda: calls[-1].over.is_set(), 20)
+        for name, look in LOOKS.items():
+            await phone.page(look)
+            await asyncio.sleep(1)
+            await phone.picture(name)
+            phone.check(not (out := await phone.page(STICKS_OUT)), f"sticks out in {name}: {out}")
 
         # The phone starts again: it waits for calls without the app having been opened
         await phone.shell(f"am kill {APP}")
