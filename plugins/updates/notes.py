@@ -28,6 +28,11 @@ NOTES = [
         "again. Questions are still answered.",
         "A Kokoro voice whose download broke off is fetched again. Before, the broken file stayed and the voice didn't work.",
     ]},
+    {"version": "0.22.2", "date": "2026-12-31", "items": [
+        "Quick commands are answered sooner. Jarvis works out your words as soon as you pause, not only once it is sure that "
+        "you are done. When you go on talking, it listens to the whole sentence as before.",
+        "After you stop Jarvis or talk over it, Cartesia's and OpenAI's voices start sooner. The connection was opened too late then.",
+    ]},
     {"version": "0.22.1", "date": "2026-12-31", "items": [
         "Answers come sooner: backups, tidying and the search index no longer hold them up, and each answer looks up history and today's costs faster.",
         "The search index keeps a document's words while it is open in Word, and loses nothing when a folder is away or Jarvis closes in the middle.",
