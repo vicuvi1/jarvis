@@ -33,6 +33,7 @@ class Android:
 
     def __init__(self):
         self.shots = 0
+        self.wrong: list[str] = []
 
     async def adb(self, *args, raw=False):
         process = await asyncio.create_subprocess_exec("adb", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -100,6 +101,21 @@ class Android:
         await self.picture("missing")
         raise AssertionError(f"never true in the page: {script}")
 
+    def check(self, right, words: str):
+        """Something that isn't right, but doesn't stop the rest: one run takes ten minutes, so it tells everything."""
+        if not right:
+            self.wrong.append(words)
+
+    async def lock(self):
+        """Off and locked with a PIN, like a phone in a pocket."""
+        await self.shell("input keyevent HOME")
+        await self.shell("input keyevent SLEEP")
+        for _ in range(20):
+            if "deviceLocked=1" in await self.shell("dumpsys trust"):
+                return
+            await asyncio.sleep(0.5)
+        self.check(False, "the phone didn't lock: " + await self.shell("dumpsys trust | head -12"))
+
     async def in_front(self) -> str:
         return (await self.shell("dumpsys activity activities | grep -m1 topResumedActivity")).strip()
 
@@ -157,7 +173,7 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.picture("pairing")
         await phone.page(f"""localStorage.setItem("jarvis-token", "{companion.devices.pair(companion.devices.new_code(), "1234", "S23")}"); location.reload()""")
         await phone.page_until("!document.getElementById('let-ring').hidden")
-        assert await phone.page(STICKS_OUT) == []
+        phone.check(not (out := await phone.page(STICKS_OUT)), f"sticks out at the start: {out}")
         await phone.picture("start")
         await phone.page("document.getElementById('let-ring-yes').click()")
         await until(lambda: companion.app_lines, 20)
@@ -165,15 +181,14 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
 
         # Closed and locked: the call comes over the lock screen, and doesn't say there what it is about
         await phone.shell("locksettings set-pin 1234")
-        await phone.shell("input keyevent HOME")
-        await phone.shell("input keyevent SLEEP")
+        await phone.lock()
         await until(lambda: not companion.listeners, 30)
         rings, _ = await companion.ringer.ring("The laundry is done.")
         assert rings
         await phone.until_front("RingActivity")
         await asyncio.sleep(1)
         await phone.picture("rings-locked")
-        assert "The laundry is done." not in [text for text, *_ in await phone.nodes()]
+        phone.check("The laundry is done." not in [text for text, *_ in await phone.nodes()], "a locked phone shows why Jarvis calls")
         await phone.tap("Answer")
         await until(lambda: companion.ringer.last and companion.ringer.last.state == "answered", 20)
         await phone.until_front("MainActivity")
@@ -182,15 +197,15 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await asyncio.sleep(2)
         await phone.picture("call-over-the-lock")
         print("joined over", "the socket" if calls[-1].connection.__class__ is SocketLine else "the direct line")
-        assert await phone.page(STICKS_OUT) == []
+        phone.check(not (out := await phone.page(STICKS_OUT)), f"sticks out in the call: {out}")
         await phone.page("document.getElementById('hang-up').click()")
         await until(lambda: calls[-1].over.is_set(), 20)
         await asyncio.sleep(2)
         await phone.picture("locked-again")
-        assert await phone.page_until("document.hidden"), "the app isn't left open over the lock screen"
+        phone.check(await phone.page("document.hidden"), "the app is left open over the lock screen")
 
         # Declined in the notification's own screen, and a note while the app is closed
-        await phone.shell("input keyevent SLEEP")
+        await phone.lock()
         await until(lambda: not companion.listeners, 30)
         assert (await companion.ringer.ring("Dinner?"))[0]
         await phone.until_front("RingActivity")
@@ -205,7 +220,7 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await phone.shell("cmd statusbar expand-notifications")
         await asyncio.sleep(2)
         await phone.picture("notes")
-        assert "Your timer is over." in " ".join(text for text, *_ in await phone.nodes())
+        phone.check("Your timer is over." in " ".join(text for text, *_ in await phone.nodes()), "the note isn't among the notifications")
         await phone.shell("cmd statusbar collapse")
 
         # In use: the call is a banner on top, and the phone's own ringtone plays
@@ -213,15 +228,18 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         await asyncio.sleep(3)
         await phone.picture("rings-in-use")
         shown = await phone.shell("dumpsys notification --noredact")
-        assert "CallStyle" in shown and "channel=calls" in shown
+        phone.check("CallStyle" in shown and "channel=calls" in shown, "no call banner while the phone is in use")
         companion.ringer.decline(companion.ringer.now.id)
         await asyncio.sleep(2)
-        assert "channel=calls" not in (await phone.shell("dumpsys notification --noredact")).split("Notification List:")[-1].split("mArchive")[0]
+        left = (await phone.shell("dumpsys notification --noredact")).split("Notification List:")[-1].split("mArchive")[0]
+        phone.check("channel=calls" not in left, "the call goes on ringing after it was declined")
 
         # The phone starts again: it waits for calls without the app having been opened
         await phone.shell(f"am kill {APP}")
         await phone.shell(f"am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n {APP}/app.jarvis.phone.BootReceiver")
         await until(lambda: companion.app_lines, 30)
+        assert not phone.wrong, "\n".join(phone.wrong)
     finally:
+        print("\n".join(["what isn't right:", *phone.wrong]))
         (PICTURES / "log.txt").write_text(await phone.shell("logcat -d -t 3000 | grep -iE 'jarvis|AndroidRuntime|chromium' | tail -300"))
         await all_hung_up(calls, running)

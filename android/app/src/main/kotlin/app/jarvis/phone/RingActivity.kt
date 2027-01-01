@@ -31,7 +31,7 @@ class RingActivity : ComponentActivity() {
         }
         val call = RingService.ringing ?: return finish()
         // Why Jarvis calls can be private: a locked phone doesn't show it
-        val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val locked = getSystemService(KeyguardManager::class.java).run { isKeyguardLocked || isDeviceLocked }
         findViewById<TextView>(R.id.ring_words).text = if (locked) "" else call.words
         findViewById<View>(R.id.ring_answer).setOnClickListener {
             RingService.overTheLock?.invoke()
