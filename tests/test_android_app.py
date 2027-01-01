@@ -287,6 +287,24 @@ async def test_jarvis_calls_the_locked_phone_and_it_is_answered_there(companion,
         phone.check(not (out := await phone.page(STICKS_OUT)), f"sticks out in the user's own call: {out}")
         await phone.page("document.getElementById('hang-up').click()")
         await until(lambda: calls[-1].over.is_set(), 20)
+        style = "(css) => { let node = document.getElementById('try') || document.head.appendChild(Object.assign(document.createElement('style'), { id: 'try' })); node.textContent = css; }"
+        tries = {
+            "a-plain": LOOKS["chat"],
+            "b-nothing-changed": "1",
+            "c-no-fade": f"({style})('#dock::before {{ display: none !important }}')",
+            "d-fade-again": f"({style})('')",
+            "e-moved": "document.getElementById('chat').style.paddingTop = '11px'",
+            "f-layer": f"({style})('#chat {{ will-change: scroll-position }}')",
+            "g-dock-layer": f"({style})('#dock {{ will-change: transform }}')",
+            "h-plain": f"({style})('')",
+        }
+        for name, what in tries.items():
+            await phone.page(what)
+            await asyncio.sleep(1.5)
+            await phone.picture("try-" + name)
+            print("TRY", name, await phone.page("""JSON.stringify((() => { const chat = document.getElementById('chat'); const p = [...chat.querySelectorAll('p')].pop();
+                return { top: chat.scrollTop, all: chat.scrollHeight, seen: chat.clientHeight, chat: chat.getBoundingClientRect(), dock: document.getElementById('dock').getBoundingClientRect(),
+                         p: p.getBoundingClientRect(), view: [innerHeight, visualViewport.height, visualViewport.offsetTop], at: document.elementsFromPoint(60, document.getElementById('dock').getBoundingClientRect().top - 8).map((n) => n.id || n.className || n.tagName) }; })())"""))
         for name, look in LOOKS.items():
             await phone.page(look)
             await asyncio.sleep(1)
