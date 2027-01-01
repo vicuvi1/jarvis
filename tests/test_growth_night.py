@@ -14,7 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 from core import llm, problems, providers, usage
 from core.db import connect, open_shared
 from core.settings import Settings
-from plugins.growth import manifest, night, night_text, phone_report, source_policy
+from plugins.growth import manifest, night, night_text, phone_report, planner, source_policy
 from plugins.growth.watcher import Watcher
 from tests.desktop_page import chromium, open_page, press
 from ui.growth import growth
@@ -49,9 +49,10 @@ class PretendAI:
     def __init__(self, verdict="real", finding=FOUND, error=None):
         self.verdict, self.finding, self.error, self.asked = verdict, finding, error, []
 
-    async def __call__(self, messages, *, system, model, provider, log_usage, **_):
+    async def __call__(self, messages, *, system, model, provider, log_usage, max_tokens, **_):
         words = messages[0]["content"]
         self.asked.append((system, words, model))
+        self.most = max_tokens
         if self.error:
             raise self.error
         text = f"<verdict>{self.verdict}</verdict> Because." if system == night_text.DOUBT else (
@@ -454,3 +455,100 @@ def test_the_page_fits_and_details_are_one_click_away(shift, width, height):
         expect(page.locator(".night-find")).to_be_visible()
 
     on_the_page(shift, go, width, height)
+
+
+class Scripted(PretendAI):
+    """Like PretendAI, but `special(system, words, most)` may say otherwise: an exception, or a stop reason."""
+
+    def __init__(self, special):
+        super().__init__()
+        self.special = special
+
+    async def __call__(self, messages, *, system, **more):
+        reply = await super().__call__(messages, system=system, **more)
+        said = self.special(system, messages[0]["content"], self.most)
+        if isinstance(said, Exception):
+            raise said
+        reply.stop_reason = said or reply.stop_reason
+        return reply
+
+
+def test_what_was_read_is_not_paid_for_again_when_the_doubting_is_cut_short(shift):
+    busy = [True]
+    shift.night.ask = Scripted(lambda system, *_: llm.LLMUnavailable("limit", "429") if system == night_text.DOUBT and busy else None)
+    ready(shift)
+    work(shift, 6)
+    assert "too many requests" in shift.night.waits
+    busy.clear()
+    shift.clock.now += night.REST_SECS["limit"] + 1
+    work(shift)
+    seen = page(shift)["night"]
+    assert seen["read"] == 4 and seen["nights"][0]["found"] == len(seen["finds"]) == 1
+    about = [system for system, words, _ in shift.night.ask.asked if "def average" in words]
+    assert about.count(night_text.FIND) == 1 and about.count(night_text.DOUBT) == 2
+
+
+def test_one_part_the_service_refuses_does_not_end_the_night(shift):
+    shift.night.ask = Scripted(lambda system, words, most: llm.LLMError("other", "400 - blocked") if "hello" in words else None)
+    ready(shift)
+    work(shift)
+    seen = page(shift)["night"]
+    assert seen["nights"][0] | {"state": "done", "parts": 3, "skipped": 1} == seen["nights"][0]
+    assert "The AI gave no whole answer for 1." in seen["words"]
+
+
+def test_a_service_that_refuses_everything_ends_it(shift):
+    shift.night.ask = Scripted(lambda *_: llm.LLMError("other", "400 - blocked"))
+    ready(shift)
+    work(shift)
+    last = page(shift)["night"]["nights"][0]
+    assert last["state"] == "failed" and len(shift.night.ask.asked) == night.MOST_REFUSED and "refused the request" in last["why"]
+
+
+def test_an_answer_that_was_cut_off_gets_more_room_once(shift):
+    shift.night.ask = Scripted(lambda system, words, most: "max_tokens" if "def average" in words and most == night.ANSWER_TOKENS else None)
+    ready(shift)
+    work(shift)
+    last = page(shift)["night"]["nights"][0]
+    assert last["found"] == 1 and last["skipped"] == 0
+    shift.night.ask = Scripted(lambda *_: "max_tokens")
+    shift.clock.now += night.AGAIN_SECS + 86400
+    work(shift)
+    last = page(shift)["night"]["nights"][0]
+    assert last["parts"] == 0 and last["skipped"] == 4, "cut off twice isn't read"
+
+
+def test_the_limits_count_for_the_whole_night_however_often_it_is_begun(shift):
+    ready(shift, parts=2)
+    page(shift, "night_start")
+    work(shift)
+    assert page(shift)["night"]["nights"][0]["parts"] == 2
+    with pytest.raises(ValueError, match="The 2 parts for one night are read"):
+        page(shift, "night_start")
+    work(shift)
+    assert len(page(shift)["night"]["nights"]) == 1, "not by the clock either"
+
+
+def test_the_branch_rests_while_the_owner_has_it_open_and_follows_their_own_work(shift):
+    git(shift.root, "checkout", "-q", "-b", night.BRANCH)
+    ready(shift)
+    work(shift)
+    find = page(shift)["night"]["finds"][0]
+    assert find["commit_"] == "" and git(shift.root, "rev-parse", night.BRANCH) == git(shift.root, "rev-parse", "main")
+    git(shift.root, "checkout", "-q", "main")
+    (shift.root / "voice" / "say.py").write_text("WORDS = ['newer']\n", encoding="utf-8")
+    git(shift.root, "commit", "-qam", "my own work")
+    assert night.commit_fix(shift.root, find)
+    assert git(shift.root, "rev-parse", f"{night.BRANCH}~1") == git(shift.root, "rev-parse", "main"), "it stands on the newest"
+
+
+def test_a_pause_until_tomorrow_holds_for_the_night_too(shift):
+    ready(shift)
+    planner.pause(shift.store, shift.clock.now, shift.clock.now + 3600)
+    work(shift)
+    assert not shift.night.run() and not shift.night.ask.asked
+    with pytest.raises(ValueError, match="Growth is paused"):
+        page(shift, "night_start")
+    shift.clock.now += 3601
+    work(shift)
+    assert page(shift)["night"]["read"] == 4

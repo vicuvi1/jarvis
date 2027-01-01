@@ -1279,6 +1279,11 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
   rings at once: the open page (`ring.js`), Web Push, the Android app, and Telegram and ntfy (bus topic `"phone_rings"`). Only the user's own paired phones, so
   no yes. Who answers is in an ordinary call in which Jarvis speaks first. A ring's id is a secret: with it a notification can decline, nothing else
 - A locked phone never shows why Jarvis calls: the reason goes only to the open page and the user's own Telegram chat (never ntfy), or is said in the call
+- However a ring ends, every phone is told: the page (`ring_over`), the app, and the browsers' notifications (`over`, `ringOver` in `sw.js`). A phone
+  whose answer got lost asks again with the same id (`answered_by`). One already in a call says `busy`, and the call becomes a note
+- In the app a call of Jarvis may show over the lock screen: no way to the chat during it (`#call-hide`), and `stopCall` says "done" however it ends. Keep both
+- The app's line (`/api/app/events?since=<newest note it saw>`) first gives the notes the phone missed (`notes_since`, in memory, 6 hours, never private).
+  After the PC slept a planned call waits `SETTLE_SECS`, so the phones are back before it rings
 - "Check the calls" (`call_check.py`): each line was really tried just now. `unblock` takes away the firewall's incoming rules for our own program and
   lets in Tailscale's addresses only, after Windows asked the user. Never widen that rule
 - The Android app rings while it is closed (`Inbox`, `RingService`, `RingActivity`): it asks the PC itself, without Google. What it keeps for that is sealed with a
@@ -1317,7 +1322,8 @@ and navigation in tests/test_final_phases.py when modifying the bridge.
   private chat and the daily limit make a job wait (`BACK_AGAIN_SECS`, `held_back`), never fail. Before it ends with something open the worker gets one
   reminder (`still_open`)
 - A protocol is changed by saying so: Claude sees its steps without the user's own clicks, typed texts and keys (`for_claude`), which our code puts back
-  (`put_back`). "Undo that" gives the version before. One that only reads and speaks needs no yes at the PC
+  (`put_back`). "Undo that" gives the version before. One that only reads and speaks needs no yes at the PC.
+  What Claude or a report gets is `describe(step, typed=False)`: never the words the user types
 
 ## Watching Jarvis work (0.24.0, tests/test_live_writing.py)
 - `ui/web/steps.js` words the steps for the window and the phone; `working.js` / `working.css` draw the page Claude is writing and the finished file.

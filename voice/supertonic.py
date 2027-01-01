@@ -20,6 +20,7 @@ from voice.colour import pieces
 from voice.parakeet import thread_options
 
 FOLDER = DATA_DIR / "supertonic"
+SLOWEST, FASTEST = 0.7, 2.0  # the package refuses to speak outside of these
 VOICES = {"M1": "Max (male)", "M2": "Marcus (male, deep)", "M3": "Miles (male, calm)", "M4": "Mark (male, warm)", "M5": "Matt (male, bright)",
           "F1": "Fay (female)", "F2": "Flora (female, warm)", "F3": "Faith (female, calm)", "F4": "Freya (female, bright)", "F5": "Fiona (female, soft)"}
 STEPS, CAREFUL_STEPS = 5, 10  # how often it goes over the sound: more is a little finer and takes longer
@@ -67,7 +68,8 @@ class SupertonicService(TTSService):
         return (language_of(text) if self.both else "") or self.language
 
     def make(self, text: str, language: str, speed: float) -> bytes:
-        sound, _ = self.model.synthesize(text, voice_style=self.look, lang=language, total_steps=self.steps, speed=1.05 * speed)
+        sound, _ = self.model.synthesize(text, voice_style=self.look, lang=language, total_steps=self.steps,
+                                         speed=min(FASTEST, max(SLOWEST, 1.05 * speed)))
         return (np.clip(np.asarray(sound).reshape(-1), -1, 1) * 32767).astype(np.int16).tobytes()
 
     async def run_tts(self, text: str, context_id: str):

@@ -289,7 +289,7 @@ def pushed(engine):  # noqa: F811
     async def push_frame(frame, direction=None):
         frames.append(frame)
 
-    engine.brain = SimpleNamespace(router=SimpleNamespace(push_frame=push_frame))
+    engine.brain = SimpleNamespace(router=SimpleNamespace(push_frame=push_frame), llm=None)
     return frames
 
 

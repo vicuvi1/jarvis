@@ -1,6 +1,7 @@
 """The voice room: the knobs of each voice, services with a key of the user's own, the letters they give for free, a
 change while Jarvis runs, and takes to compare. The services are played by a stand-in on this PC (their answers are
 written down from their documentation, 2027-01-01); nothing goes to a real one."""
+import asyncio
 import json
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
@@ -14,8 +15,9 @@ from playwright import sync_api
 from core.settings import DEFAULTS, VOICE_KEYS
 from tests.desktop_page import chromium, initial_state, open_page, send
 from tests.test_edge_tts import Local, StandInEdge, audio
+from tests.test_engine import engine as running_engine  # noqa: F401
 from tests.test_settings_page import app, vault  # noqa: F401
-from voice import letters, room, services, speech, speech_plan, takes
+from voice import letters, room, services, speech, speech_plan, supertonic, takes
 from voice.edge import EdgeFirst
 from voice.reply_cache import ReplyCache
 from voice.services import SERVICES, aws_headers
@@ -112,7 +114,8 @@ def test_each_language_gets_its_voice_and_a_service_without_one_is_passed_over()
 
 @pytest.mark.parametrize("place, status, body, reason", [
     ("elevenlabs", 401, '{"detail":{"status":"invalid_api_key"}}', "key"), ("elevenlabs", 401, '{"detail":{"status":"quota_exceeded"}}', "used_up"),
-    ("speechify", 402, "{}", "used_up"), ("azure", 401, "", "key"), ("azure", 429, "", "used_up"), ("polly", 403, "{}", "key"), ("polly", 500, "", "error")])
+    ("speechify", 402, "{}", "used_up"), ("azure", 401, "", "key"), ("azure", 429, "", "error"),
+    ("azure", 403, '{"error":{"message":"Out of call volume quota for F0."}}', "used_up"), ("polly", 403, "{}", "key"), ("polly", 500, "", "error")])
 async def test_a_refused_phrase_goes_to_the_next_voice_and_isnt_counted(place, status, body, reason):
     class Voice(ReplyCache, EdgeFirst, Local):
         pass
@@ -195,6 +198,34 @@ def test_a_turned_knob_reaches_the_voice_that_is_running(monkeypatch):
     assert not speech.takes_voice(running, settings | {"voice_order": ["local"]}), "the pieces of a reply change too"
 
 
+async def test_of_two_quick_changes_the_last_one_speaks(running_engine, monkeypatch):  # noqa: F811
+    with_keys(monkeypatch)
+    engine = running_engine
+    engine.tts, engine.status = Running(DEFAULTS), "speaking"
+    engine.tts.second, engine.tts.order = None, (StandInEdge(),)
+    engine.started_with = (dict(DEFAULTS), "key")
+    for speed in (110, 130):
+        await engine._apply_live(DEFAULTS | {"voice_room": {"local": {"speed": speed}}})
+        await asyncio.sleep(0.06)
+    engine.status = "idle"
+    await asyncio.sleep(0.25)
+    assert engine.tts.local_speed == 1.3
+
+
+def test_supertonic_speaks_at_every_speed_the_page_offers():
+    asked = []
+
+    def synthesize(text, *, speed, **_):
+        assert 0.7 <= speed <= 2.0, "its package refuses others"
+        asked.append(speed)
+        return np.zeros(100), 0.1
+
+    tts = SimpleNamespace(model=SimpleNamespace(synthesize=synthesize), look=None, steps=5)
+    for speed in (0.6, 1.0, 1.4):
+        supertonic.SupertonicService.make(tts, "Hello.", "en", speed)
+    assert asked == [0.7, 1.05, pytest.approx(1.47)]
+
+
 def test_the_bigger_part_of_the_users_mix_gives_the_accent():
     local = room.knobs({}, "local") | {"first": "bm_george", "second": "af_heart"}
     name, mix, accent = speech.own_mix(local | {"share": 70})
@@ -261,11 +292,16 @@ def test_a_voice_that_cant_speak_says_why_and_no_other_takes_over(booth, monkeyp
 def test_choosing_a_take_brings_back_how_it_was_made(booth):
     made, _ = booth
     made.make(SETTINGS | {"voice_room": {"elevenlabs": {"voice": "ana", "speed": 80}}}, "elevenlabs", "Hello.")
-    now = SETTINGS | {"voice_order": ["edge", "local"], "voice_room": {"elevenlabs": {"voice": "bea", "speed": 110}, "local": {"speed": 90}}}
+    now = SETTINGS | {"voice_order": ["edge", "local"], "edge_voice": "en-US-AvaMultilingualNeural", "tts": "supertonic",
+                      "voice_room": {"elevenlabs": {"voice": "bea", "speed": 110}, "local": {"speed": 90}}}
     chosen = made.settings_of(1, now)
     assert chosen["voice_order"] == ["elevenlabs", "edge", "local"]
     assert chosen["voice_room"]["elevenlabs"]["voice"] == "ana" and chosen["voice_room"]["elevenlabs"]["speed"] == 80
     assert chosen["voice_room"]["local"] == {"speed": 90}, "the other voices keep what they have now"
+    assert set(chosen) == {"voice_order", "voice_room"}
+    made.make(SETTINGS, "edge", "Hello.")
+    chosen = made.settings_of(2, now)
+    assert chosen["edge_voice"] == SETTINGS["edge_voice"] and "tts" not in chosen
 
 
 async def test_play_closes_the_ears_and_a_stop_keeps_the_take(booth):
@@ -328,11 +364,17 @@ def test_a_pasted_key_works_at_once_and_stays_in_the_keyring(app, vault, asks, m
     monkeypatch.setattr(app, "settings_changed", changed.append)
     card = app.prefs.do("room", "key", place, {"key": f" {KEYS[place]} ", "region": "NorthEurope"})
     assert card["error"] == "" and card["order"][0] == place and card["places"][place]["ready"] and card["places"][place]["saved_here"]
-    assert app.settings.get("voice_room")[place] == picked and changed == [{"voice_order", "voice_room"}]
+    assert app.settings.get("voice_room")[place] == picked and changed == [{"voice_order"}]
     assert vault.passwords == {("jarvis", f"app.{VOICE_KEYS[place]}"): KEYS[place]}
     kept = json.dumps([card, app.prefs.do("services"), app.initial_state()], default=str) + "\n".join(app.db.iterdump())
     assert KEYS[place].split(":")[-1] not in kept
     assert not letters.FILE.exists(), "checking a key uses nothing of the free amount"
+
+    restarts = []
+    monkeypatch.setattr(app, "restart_engine", lambda: restarts.append(1))
+    assert app.prefs.do("room", "key", place, {"key": f"{KEYS[place]}2", "region": "northeurope"})["error"] == ""
+    assert restarts == [1] and len(changed) == 1, "the voice that speaks already still holds the old key"
+    vault.passwords[("jarvis", f"app.{VOICE_KEYS[place]}")] = KEYS[place]
 
     app.settings.set("voice_room", room.merged(app.settings.get("voice_room"), {place: {"speed": 80}}))
     asks.status, before = 401, dict(vault.passwords)
@@ -341,6 +383,15 @@ def test_a_pasted_key_works_at_once_and_stays_in_the_keyring(app, vault, asks, m
     gone = app.prefs.do("room", "remove", place)
     assert gone["order"] == ["edge", "local"] and not gone["places"][place]["ready"] and not vault.passwords
     assert app.settings.get("voice_room")[place]["speed"] == 80, "the knobs are still there for the next key"
+
+
+def test_a_key_that_came_by_itself_gets_a_voice(app, vault, asks):  # noqa: F811
+    """From another PC or a Windows variable: without a voice picked it would never speak."""
+    vault.passwords[("jarvis", "app.ELEVENLABS_API_KEY")] = KEYS["elevenlabs"]
+    found = app.prefs.do("room", "voices", "elevenlabs")
+    assert found["picked"] == {"voice": "zed"} == app.settings.get("voice_room")["elevenlabs"]
+    app.settings.set("voice_room", {"elevenlabs": {"voice": "ana"}})
+    assert app.prefs.do("room", "voices", "elevenlabs")["picked"] == {}, "a choice stays"
 
 
 def test_a_key_without_its_region_or_rights_says_what_to_do(app, vault, asks):  # noqa: F811

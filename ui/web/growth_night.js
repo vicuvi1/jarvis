@@ -39,7 +39,7 @@
   /* Looks again by itself, but never under the user's hands. */
   function look() {
     if (!open()) return;
-    if (document.hidden || $("night").querySelector(":focus:is(input, select)")) timer = setTimeout(look, LIVE_MS);
+    if (document.hidden || $("night").querySelector(":focus:is(input:not([type=checkbox]), select)")) timer = setTimeout(look, LIVE_MS);
     else ask("night");
   }
 

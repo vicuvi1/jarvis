@@ -217,6 +217,26 @@ async def test_a_morning_without_the_alarm_is_logged_too(jarvis, morning, monkey
         "you slept 8 hours, from 23:00 to 07:00.")
 
 
+async def test_after_growths_night_shift_the_pc_sleeps_once_nobody_touches_it(jarvis, morning, monkeypatch):  # noqa: F811
+    """A short night shift ended two minutes after "Good night", and the PC stayed on until the morning."""
+    plugin, module, *_, slept, _scripts, _boards = morning
+    plugin.ctx.settings.set("sleep_pc", True)
+
+    async def growth_works(event):
+        event["first"] = "Growth reads first, then the PC sleeps."
+
+    jarvis.manager.bus.subscribe("may_sleep", growth_works)
+    assert (await say(jarvis, "Good night")).endswith("Growth reads first, then the PC sleeps.")
+    monkeypatch.setattr(module, "seconds_since_input", lambda: 120)
+    await jarvis.manager.bus.publish("night_shift_over")
+    await plugin.check(datetime.now())
+    assert not slept, "somebody touched it just now"
+    monkeypatch.setattr(module, "seconds_since_input", lambda: module.ASLEEP_SECS)
+    await plugin.check(datetime.now())
+    await plugin.check(datetime.now())
+    assert slept == [True]
+
+
 async def test_good_night_and_the_alarm_by_voice(jarvis, morning):  # noqa: F811
     plugin, module, *_, slept, scripts, _ = morning
     module.SLEEP_AFTER_SECS = 0

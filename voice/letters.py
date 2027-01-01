@@ -108,12 +108,13 @@ def spoken() -> dict:
 
 
 def set_elsewhere(others: list[dict]):
-    """What the user's other PCs used, each as spoken() says it."""
+    """What the user's other PCs used, each as spoken() says it. Within a month it only grows: a PC whose file can't be
+    read now used its letters all the same."""
     with LOCK:
         count = _read()
         for place in FREE:
             used = sum(one[place]["letters"] for one in others if one.get(place, {}).get("month") == month())
-            if used != _one(count, place).get("elsewhere", 0):
+            if used > _one(count, place).get("elsewhere", 0):
                 count[place] = _one(count, place) | {"elsewhere": used}
                 _write(count)
 

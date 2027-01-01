@@ -344,6 +344,8 @@ class SettingsTools:
         return self.care() | {"error": result["error"] or ""}
 
     def sync_folder(self, folder: str) -> dict:
+        if str(folder).strip() != self.app.settings.get("sync_folder"):
+            self.keys.leave_folder()
         self.app.settings.set("sync_folder", str(folder).strip())
         return self.care()
 
@@ -418,18 +420,35 @@ class SettingsTools:
         if place == "elevenlabs":
             picked["voice_ro"] = ""  # each of its voices speaks Romanian too
         self.app.settings.set("voice_room", room.merged(now["voice_room"], {place: change.get(place, {}) | picked}))
-        order = order_of(now)
-        self.app.settings.set("voice_order", list(order if place in order else order_from([place, *order])))
-        self.app.settings_changed({"voice_order", "voice_room"})
+        self.key_speaks(place)
         return ""
 
+    def key_speaks(self, place: str):
+        """A key was saved: its voice speaks first from now on. One that speaks already still holds the old key."""
+        order = order_of(self.app.settings.all())
+        if place in order:
+            self.app.restart_engine()
+            return
+        self.app.settings.set("voice_order", list(order_from([place, *order])))
+        self.app.settings_changed({"voice_order"})
+
     def room_voices(self, place: str) -> dict:
-        """{"en": {id: name}, "ro": {...}, "error"}"""
+        """{"en": {id: name}, "ro": {...}, "error", "picked"}. picked: the first voices of the lists, for a key that came
+        without a choice (from another PC or a Windows variable): without one it would never speak."""
+        now = self.app.settings.all()
+        knobs = room.knobs(now, place)
         try:
-            return services.voices(place, voice_key(place), room.knobs(self.app.settings.all(), place)) | {"error": ""}
+            found = services.voices(place, voice_key(place), knobs)
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
             logger.warning(f"The voices of {place} didn't load: {type(error).__name__}")
-            return {"en": {}, "ro": {}, "error": "The list of voices didn't load. Your voice stays as it is."}
+            return {"en": {}, "ro": {}, "error": "The list of voices didn't load. Your voice stays as it is.", "picked": {}}
+        picked = {} if knobs.get("voice", "-") else {
+            field: next(iter(found[language]), "") for field, language in (("voice", "en"), ("voice_ro", "ro"))
+            if not (field == "voice_ro" and place == "elevenlabs")}  # each of its voices speaks Romanian too
+        if picked:
+            self.app.settings.set("voice_room", room.merged(now["voice_room"], {place: picked}))
+            self.app.settings_changed({"voice_room"})
+        return found | {"error": "", "picked": picked}
 
     def cartesia(self, what: str = "", value=None) -> dict:
         """Cartesia's card on the voice page. what: "key" (save it when Cartesia takes it, and let it speak
@@ -459,9 +478,7 @@ class SettingsTools:
             return problem
         Secrets("app").set(CARTESIA_KEY, key)
         cartesia.new_key()
-        order = order_of(self.app.settings.all())
-        self.app.settings.set("voice_order", list(order if "cartesia" in order else order_from(["cartesia", *order])))
-        self.app.settings_changed({"voice_order"})
+        self.key_speaks("cartesia")
         return ""
 
     def cartesia_voices(self) -> dict:

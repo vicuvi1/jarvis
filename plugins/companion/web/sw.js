@@ -1,6 +1,6 @@
 /* Keeps only the page's shell for "Add to home screen", never any data (no offline copies), and
    shows the notifications Jarvis sends while the page is closed. */
-const CACHE = "jarvis-shell-28";
+const CACHE = "jarvis-shell-29";
 const SHELL = ["/", "/app.css", "/in-app.js", "/theme.js", "/phone.js", "/scenes.js", "/wave.js", "/control.js", "/live.js", "/timing.js", "/line-sound.js", "/call.js", "/ring.js", "/app.js", "/answer.js", "/steps.js", "/icon.svg", "/icon-180.png", "/icon-192.png",
   "/manifest.json", "/fonts/Urbanist-Latin.woff2", "/fonts/Urbanist-LatinExt.woff2", "/fonts/SourceSerif4-Latin.woff2",
   "/fonts/SourceSerif4-LatinExt.woff2", "/fonts/SourceSerif4-Italic-Latin.woff2", "/fonts/SourceSerif4-Italic-LatinExt.woff2"];
@@ -31,7 +31,7 @@ async function fromPc(request) {
 self.addEventListener("push", (event) => {
   let note = {};
   try { note = event.data.json(); } catch { /* shown without words below */ }
-  event.waitUntil(note.ring ? ringOut(note) : self.registration.showNotification(note.title || "Jarvis", {
+  event.waitUntil(note.ring ? ringOut(note) : note.over ? ringOver(note) : self.registration.showNotification(note.title || "Jarvis", {
     body: note.body || "Something is waiting for you.", icon: "/icon-192.png", badge: "/badge.png", data: { tab: note.tab || "home" },
     ...(note.tag ? { tag: note.tag, renotify: true } : {}),
   }));
@@ -44,7 +44,7 @@ async function ringOut(note) {
   for (let first = true; Date.now() < until; first = false) {
     const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     if (pages.some((page) => page.visibilityState === "visible")) return;
-    if (!first && !(await self.registration.getNotifications({ tag: "ring" })).length) return;
+    if (!first && !(await stillRings(note.ring))) return;
     await self.registration.showNotification(note.title, {
       body: note.body, icon: "/icon-192.png", badge: "/badge.png", tag: "ring", renotify: true, requireInteraction: true,
       vibrate: [700, 400, 700, 400, 700], data: { ring: note.ring },
@@ -52,6 +52,15 @@ async function ringOut(note) {
     });
     await new Promise((done) => setTimeout(done, 5000));
   }
+}
+
+/* This call's notification, while nobody wiped it away and nothing took its place. */
+const stillRings = async (ring) => (await self.registration.getNotifications({ tag: "ring" })).some((notice) => notice.data?.ring === ring);
+
+/* Another device answered, or the user said no there: the ringing one becomes a quiet line. */
+async function ringOver(note) {
+  if (!(await stillRings(note.over))) return;
+  await self.registration.showNotification(note.title, { body: note.body, icon: "/icon-192.png", badge: "/badge.png", tag: "ring", silent: true });
 }
 
 self.addEventListener("notificationclick", (event) => {

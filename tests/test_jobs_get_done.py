@@ -64,6 +64,19 @@ async def test_a_job_outlives_a_lost_connection_and_a_busy_service(job):
     assert ("waiting", "Claude") in seen and seen[-1] == ("done", None)
 
 
+async def test_a_job_paused_while_it_waits_for_the_service_asks_nothing_more(job):
+    job.module.BACK_AGAIN_SECS = (0.2, 0.2)
+    await job.run("Find a hotel", OFFLINE, claude_says(text("The Grand.")), wait=False)
+    await until(lambda: len(job.sent) == 1 and job.plugin.newest()["status"] == "waiting")
+    number = job.plugin.newest()["id"]
+    assert await job.plugin.desk.pause(number) == ""
+    await asyncio.sleep(0.4)
+    assert len(job.sent) == 1 and job.plugin.newest()["status"] == "paused"
+    assert await job.plugin.desk.resume(number) == ""
+    await job.plugin.latest.running
+    assert job.plugin.newest()["status"] == "done" and len(job.sent) == 2
+
+
 async def test_a_service_that_stays_away_ends_the_job_with_the_reason(job):
     done = await job.run("Find a hotel", OFFLINE, OFFLINE, OFFLINE)
     assert done["status"] == "failed" and "Claude couldn't be reached" in done["result"]

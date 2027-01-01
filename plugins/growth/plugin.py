@@ -9,6 +9,7 @@ import psutil
 from core.loops import keep_running
 from core.plugin import BasePlugin, Intent
 from plugins.growth import center, cues, phone_report, source_watch
+from plugins.growth.night import RESTS
 from plugins.growth.watcher import INTERVAL, Watcher
 
 # What the voice engine says it is doing (bus topic "engine"), as a reason to leave a review for later
@@ -105,7 +106,8 @@ class GrowthPlugin(BasePlugin):
         is over the morning plugin hears about it and may put the PC to sleep."""
         going = await self.night.step()
         if going:
-            keep_awake()
+            if self.night.waits in ("", RESTS):  # not while it waits for a person, or for the charger
+                keep_awake()
         elif self.night_goes_on:
             await self.ctx.bus.publish("night_shift_over")
         self.night_goes_on = going

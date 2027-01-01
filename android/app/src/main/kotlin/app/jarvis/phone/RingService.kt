@@ -34,7 +34,7 @@ private const val A_MOMENT_MS = 10000L
 class RingService : Service() {
 
     companion object {
-        private const val LOOK = "app.jarvis.phone.LOOK"
+        const val LOOK = "app.jarvis.phone.LOOK"
         private const val DECLINE = "app.jarvis.phone.DECLINE"
 
         /** The call that rings now; null when none does. */
@@ -47,8 +47,8 @@ class RingService : Service() {
         /** Lets the app's window show over the lock screen: needed before it is opened there, or Android keeps it behind. */
         var overTheLock: (() -> Unit)? = null
 
-        /** The page is on the screen and rings itself (ring.js). */
-        var pageIsOpen = false
+        /** Whether the page is on the screen and rings itself (ring.js); null without a window. */
+        var pageRings: (() -> Boolean)? = null
 
         private var now: RingService? = null
 
@@ -62,6 +62,14 @@ class RingService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, RingService::class.java))
+        }
+
+        /** Every quarter of an hour BootReceiver looks whether this still runs, and sets the next look: also
+         *  when Android closed it or doesn't let it start just now. */
+        fun lookAgainLater(context: Context) {
+            val look = PendingIntent.getBroadcast(context, 0, Intent(context, BootReceiver::class.java).setAction(LOOK), PendingIntent.FLAG_IMMUTABLE)
+            context.getSystemService(AlarmManager::class.java)
+                .setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + LOOK_EVERY_MS, look)
         }
 
         fun declineIntent(context: Context): Intent = Intent(context, RingService::class.java).setAction(DECLINE)
@@ -114,7 +122,7 @@ class RingService : Service() {
             }
             inbox == null || token != before || SystemClock.elapsedRealtime() - (inbox?.heardAt ?: 0) > SILENCE_MS -> connect()
         }
-        lookAgainLater()
+        lookAgainLater(this)
         return START_STICKY
     }
 
@@ -122,7 +130,6 @@ class RingService : Service() {
         now = null
         main.removeCallbacksAndMessages(null)
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networks)
-        getSystemService(AlarmManager::class.java).cancel(lookIntent())
         inbox?.close()
         stopRinging()
         if (awake.isHeld) awake.release()
@@ -134,7 +141,7 @@ class RingService : Service() {
         inbox?.close()
         openedAt = SystemClock.elapsedRealtime()
         awake.acquire(A_MOMENT_MS)
-        inbox = Inbox(kept.address, token, ::got, ::lost).also { it.open() }
+        inbox = Inbox(kept.address, token, kept.lastNote, ::got, ::lost).also { it.open() }
     }
 
     private fun lost(status: Int) {
@@ -153,7 +160,11 @@ class RingService : Service() {
         when (message) {
             is FromInbox.Ring -> ring(message)
             is FromInbox.Over -> if (message.id == ringing?.id) stopRinging()
-            is FromInbox.Notice -> notices.note(message)
+            is FromInbox.Notice -> {
+                notices.note(message)
+                if (message.id > 0) kept.lastNote = message.id
+            }
+            is FromInbox.Seen -> kept.lastNote = message.id
             FromInbox.Unpaired -> {
                 kept.token = ""
                 stopSelf()
@@ -162,7 +173,7 @@ class RingService : Service() {
     }
 
     private fun ring(call: FromInbox.Ring) {
-        if (pageIsOpen || ringing?.id == call.id) return
+        if (pageRings?.invoke() == true || ringing?.id == call.id) return
         ringing = call
         awake.acquire(call.secs * 1000L)
         notices.ring(call)
@@ -190,10 +201,4 @@ class RingService : Service() {
             }
         }
     }
-
-    private fun lookIntent(): PendingIntent = PendingIntent.getForegroundService(this, 0,
-        Intent(this, RingService::class.java).setAction(LOOK), PendingIntent.FLAG_IMMUTABLE)
-
-    private fun lookAgainLater() = getSystemService(AlarmManager::class.java)
-        .setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + LOOK_EVERY_MS, lookIntent())
 }

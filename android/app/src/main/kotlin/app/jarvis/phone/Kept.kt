@@ -25,7 +25,12 @@ class Kept(context: Context) {
     /** The device's token while Jarvis may call this phone, else "". */
     var token: String
         get() = store.getString("token", null)?.let(Sealed::open) ?: ""
-        set(value) = store.edit { if (value.isEmpty()) remove("token") else putString("token", Sealed.seal(value)) }
+        set(value) = store.edit { if (value.isEmpty()) remove("token").remove("last_note") else putString("token", Sealed.seal(value)) }
+
+    /** The newest note of the PC that was shown: what came after it while the phone was out of reach is asked for. */
+    var lastNote: Long
+        get() = store.getLong("last_note", 0)
+        set(value) = store.edit { putLong("last_note", value) }
 
     /** The page's theme the last time, so the app opens in the same colours; null before the page said. */
     var dark: Boolean?

@@ -5,14 +5,16 @@
 
 const BUZZ = [700, 400, 700, 1400]; // on, off, on, off: one ring
 const RING_MS = 3200;
+const TAKE_MS = 40000; // a little shorter than a call rings (RING_SECS in ring.py)
 let ringing = null; // { id, timer, tone } while it rings
 let taken = ""; // the call this phone took last: its ring may still arrive once more
 
 function showRing({ id, words, secs }) {
   if (ringing?.id === id || taken === id) return;
-  if (call.on && !call.byName) { // you are talking with Jarvis already
+  if (appRings && document.hidden) return; // behind another app or the lock the Android app rings
+  if (call.on && !call.byName) { // you are talking with Jarvis already: it stays in the chat as a note
     toast(words || "Jarvis wants to talk to you.", false, ALERT_MS);
-    return post("/api/ring/decline", { id }).catch(() => {});
+    return post("/api/ring/decline", { id, busy: true }).catch(() => {});
   }
   stopRinging();
   $("ring-words").textContent = words || "Wants to talk to you";
@@ -26,6 +28,12 @@ function stopRinging() {
   ringing.tone();
   ringing = null; // first: closing the screen then isn't a "no"
   closeLayer($("ring-screen"));
+}
+
+/* Answered or declined, here or on another device, or nobody took it. */
+function ringOver(id) {
+  if (ringing?.id === id) stopRinging();
+  clearRingNotice();
 }
 
 /* Rings until the function it gives is called. A browser may keep it silent until the page was touched. */
@@ -57,12 +65,26 @@ function ringTone() {
 /* The call is taken on the PC first, so its line already knows what Jarvis has to say. */
 function answerRing(id) {
   taken = id;
-  const says = post("/api/ring/answer", { id }).then(async (answer) => (await answer.json()).says).catch(() => "");
-  stopRinging();
-  clearRingNotice();
+  const listened = inApp ? appListens() : Promise.resolve(Boolean(localStorage.getItem(LISTEN)));
+  const says = takeRing(id);
+  ringOver(id);
   if (call.on) stopCall(); // it was listening for the name, and goes on with that after the call
   showCall();
   startCall(false, says);
+  call.listened = listened;
+}
+
+/* What Jarvis says first; "" when it doesn't ring any more. A phone that just woke up may have no network
+   yet, and a tunnel takes one away, so it asks again for as long as a call rings. */
+async function takeRing(id) {
+  for (const until = Date.now() + TAKE_MS; Date.now() < until; await pause(1000)) {
+    try {
+      return (await (await post("/api/ring/answer", { id }, { wait: 8000 })).json()).says;
+    } catch (error) {
+      if (error.status || !token || !call.on) return "";
+    }
+  }
+  return "";
 }
 
 function declineRing() {
@@ -73,7 +95,7 @@ function declineRing() {
 
 async function clearRingNotice() {
   const worker = await navigator.serviceWorker?.getRegistration().catch(() => null);
-  for (const notice of (await worker?.getNotifications?.({ tag: "ring" })) || []) notice.close();
+  for (const notice of (await worker?.getNotifications?.({ tag: "ring" })) || []) if (notice.data?.ring) notice.close();
 }
 
 $("ring-answer").onclick = () => ringing && answerRing(ringing.id);

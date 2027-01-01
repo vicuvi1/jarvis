@@ -25,6 +25,7 @@ import re
 import secrets
 import ssl
 import time
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -89,6 +90,7 @@ PAIR_TEXT = ("On your phone (with Tailscale on) open {url} and enter the code {c
 HAVE_PHOTO = "I have your photo. What would you like to know about it?"
 WRONG_PIN = "Wrong PIN."
 EVENTS_WAITING = 100  # for one open page
+NOTES_KEPT = 20  # per phone, in memory, for an app that was out of reach
 PIN_FIRST = "Enter your PIN first."
 PRIVATE = "Private chat is on at the PC, so the phone can't control it now."
 NOT_FROM_PHONE = "This one can only be answered at the PC."
@@ -120,6 +122,8 @@ class CompanionPlugin(BasePlugin):
         self.call_waiters: dict[str, asyncio.Future] = {}
         self.listeners: dict[asyncio.Queue, int] = {}
         self.app_lines: dict[asyncio.Queue, int] = {}  # Android apps waiting for calls and notes, also while closed
+        self.app_notes: dict[int, deque[dict]] = {}  # per phone its newest notes, for an app that was out of reach
+        self.last_note = 0
         self.active_sockets: dict[object, int] = {}
         self.unlocked: dict[int, float] = {}
         self.seen_approvals: set[str] = set()
@@ -309,8 +313,10 @@ class CompanionPlugin(BasePlugin):
                    handler=self.call_me, examples=["Call me", "Call me on my phone", "Find my phone"]),
             Intent(patterns=[rf"^(?:call|ring|phone) me(?: back)? in {LENGTH}$"],
                    handler=self.call_me_later, examples=["Call me in ten minutes"]),
-            Intent(patterns=[r"^(?:don't|do not) call me(?: back)?(?: any ?more| later)?$", r"^cancel (?:the|my|your) call(?: to my phone)?$"],
+            Intent(patterns=[r"^(?:don't|do not) call me(?: back)?(?: any ?more| later)?$"],
                    handler=self.no_call, examples=["Don't call me"]),
+            Intent(patterns=[r"^cancel (?:the|my|your) call(?: to my phone)?$"],
+                   handler=self.cancel_call, examples=["Cancel the call"]),
             Intent(patterns=[r"^(?:which|what) phones? (?:are|is) (?:paired|connected)$"],
                    handler=self.paired, examples=["Which phones are paired?"]),
             Intent(patterns=[
@@ -335,6 +341,7 @@ class CompanionPlugin(BasePlugin):
         self.ctx.store.execute("DELETE FROM phone_state")
         self.ctx.store.execute("DELETE FROM phone_notifications")
         self.unlocked.clear()
+        self.app_notes.clear()
         self.end_streams("bye")
         await self.ctx.bus.publish("live_call_end", {})
         self.close_sockets()
@@ -352,10 +359,15 @@ class CompanionPlugin(BasePlugin):
         return self.plan_call(time.time() + secs, "")[1] if secs else None
 
     async def no_call(self, match: IntentMatch) -> str:
+        return await self.cancel_call(match) or "I wasn't going to call you."
+
+    async def cancel_call(self, match: IntentMatch) -> str | None:
+        """None when no call of Jarvis to the phone rings or is planned: then Claude hears it, because the
+        call that is meant may be the one to the dentist (plugins/calls)."""
         if self.ringer.now:
             self.ringer.now.end("declined")
         elif not self.ringer.cancel_planned():
-            return "I wasn't going to call you."
+            return None
         return "Okay, I won't call."
 
     def plan_call(self, due: float, words: str) -> tuple[bool, str]:
@@ -372,8 +384,9 @@ class CompanionPlugin(BasePlugin):
     def take_ring(self, device: dict, ring_id: str) -> str | None:
         """This phone takes Jarvis's call; what Jarvis says first also stands in its chat."""
         says = self.ringer.answer(device, ring_id)
-        if says:
-            self.send(device["id"], {"type": "note", "text": says, "ts": self.log_chat(device["id"], "jarvis", says)})
+        if not says:
+            return self.ringer.answered_by(device, ring_id)
+        self.send(device["id"], {"type": "note", "text": says, "ts": self.log_chat(device["id"], "jarvis", says)})
         return says
 
     async def tell_phones(self, text: str, tag: str = ""):
@@ -484,6 +497,7 @@ class CompanionPlugin(BasePlugin):
         self.ctx.store.execute("DELETE FROM pushes WHERE device=?", (device_id,))
         self.phone_bridge.clear_device(device_id)
         self.unlocked.pop(device_id, None)
+        self.app_notes.pop(device_id, None)
         self.end_streams("bye", device_id)
         spawn(self.ctx.bus.publish("live_call_end", {"device": device_id}), "end the live call")
         self.close_sockets(device_id)
@@ -1010,10 +1024,21 @@ class CompanionPlugin(BasePlugin):
             return device_id in (None, owner) and (always or owner not in self.listeners.values())
 
         note = {"title": "Jarvis", "body": text.strip()[:push.LONGEST_TEXT], "tab": tab} | ({"tag": tag} if tag else {})
+        self.last_note = max(self.last_note + 1, round(time.time() * 1000))
+        notice = {"type": "notice", **note, "id": self.last_note}
+        for phone in self.phones():
+            if wanted(phone["id"]):
+                self.app_notes.setdefault(phone["id"], deque(maxlen=NOTES_KEPT)).append(notice)
         apps = [queue for queue, owner in self.app_lines.items() if wanted(owner) and not queue.full()]
         for queue in apps:
-            queue.put_nowait({"type": "notice", **note})
+            queue.put_nowait(notice)
         return len(apps) + await self.push_note(note, [row for row in self.push_rows() if wanted(row[1])])
+
+    def notes_since(self, device_id: int, last: int) -> list[dict]:
+        """What this phone's app missed while it was out of reach. last: the newest note it has seen; 0 for an
+        app that starts now."""
+        oldest = (time.time() - push.KEPT_SECS) * 1000
+        return [note for note in self.app_notes.get(device_id, ()) if last and note["id"] > max(last, oldest)]
 
     async def push_note(self, note: dict, rows: list[tuple], keep_secs: int = push.KEPT_SECS) -> int:
         """Send one notification to these phones (push_rows). keep_secs: how long it waits for a phone that is off."""
@@ -1040,10 +1065,15 @@ class CompanionPlugin(BasePlugin):
             self.told_jobs[job_id] = shown
             self.broadcast({"type": "job", "id": job_id, "status": shown[0], "goal": shown[1]})
 
-    def listen(self, device: dict, app: bool = False) -> asyncio.Queue:
-        """An open page, or the Android app's line for calls and notes, which waits also while it is closed."""
+    def listen(self, device: dict, app: bool = False, since: int | None = None) -> asyncio.Queue:
+        """An open page, or the Android app's line for calls and notes, which waits also while it is closed.
+        since: the newest note this app has seen (None: an app from before the notes had numbers)."""
         queue = asyncio.Queue(maxsize=EVENTS_WAITING)
         (self.app_lines if app else self.listeners)[queue] = device["id"]
+        if since is not None:
+            now = max(self.last_note, round(time.time() * 1000))
+            for event in [*self.notes_since(device["id"], since), {"type": "seen", "id": now}]:
+                queue.put_nowait(event)
         if self.ringer.now:  # a page opened while it rings (by the notification, or ntfy) rings too
             queue.put_nowait(self.ringer.now.event())
         return queue

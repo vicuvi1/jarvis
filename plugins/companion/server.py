@@ -199,7 +199,8 @@ def make_app(companion) -> web.Application:
         beat = APP_BEAT_SECS if app else BEAT_SECS
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream", **HEADERS})
         await response.prepare(request)
-        queue = companion.listen(request["device"], app)
+        last = request.query.get("since", "")
+        queue = companion.listen(request["device"], app, int(last[:20]) if app and last.isdecimal() else None)
         written = time.monotonic()
         try:
             while request.transport and not request.transport.is_closing():
@@ -393,7 +394,8 @@ def make_app(companion) -> web.Application:
         return problem(410, "It stopped ringing.") if says is None else web.json_response({"says": says})
 
     async def ring_decline(request: web.Request):
-        companion.ringer.decline(str((await body(request)).get("id", "")))
+        said = await body(request)
+        companion.ringer.decline(str(said.get("id", "")), busy=said.get("busy") is True)
         return web.json_response({"ok": True})
 
     async def call_live(request: web.Request):
@@ -434,6 +436,7 @@ def make_app(companion) -> web.Application:
         if companion.ctx.is_private():
             return problem(403, "Private chat is on at the PC, so phone calls are paused.")
         companion.last_way = "turns"
+        companion.ringer.greeting(device["id"])  # a call that takes turns reads Jarvis's first words out itself
         ws = web.WebSocketResponse(heartbeat=BEAT_SECS, max_msg_size=MAX_AUDIO + 1024)
         await ws.prepare(request)
         companion.register_socket(device["id"], ws)

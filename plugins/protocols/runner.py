@@ -164,7 +164,7 @@ class Run:
         except CantDo as problem:
             status = "failed"
             self.ctx.log.warning(f"A protocol stopped at a step of the kind {self.current[1]['do'] if self.current else 'none'}")
-            report = (f"{self.name} stopped at step {self.label()}, {describe(self.current[1])}. "
+            report = (f"{self.name} stopped at step {self.label()}, {describe(self.current[1], typed=False)}. "
                       f"{problem}" if self.current else f"{self.name} stopped. {problem}")
         except Exception:
             self.ctx.log.exception("A protocol failed")
@@ -266,7 +266,7 @@ class Run:
                 raise Cancelled(f"{self.name} stopped at step {label}: {problem}")
         elif rule not in ("skip", "skip_and_report"):
             raise problem
-        self.problems.append(f"{describe(step)} ({problem})")
+        self.problems.append(f"{describe(step, typed=False)} ({problem})")
         if step.get("save_as"):
             self.values[step["save_as"]] = f"(not available: {problem})"
 
@@ -281,7 +281,7 @@ class Run:
         """Do one step. Returns its result text (kept under save_as). CantDo when it fails."""
         kind = step["do"]
         if self.test and kind in OUTWARD:
-            words = "Type the saved text" if kind == "type" else describe(step)
+            words = describe(step, typed=False)
             self.would_do.append(words + (" (asks you first)" if must_ask(step) else ""))
             return "test run"
         if kind == "tool":

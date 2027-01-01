@@ -618,7 +618,7 @@ class ProtocolsPlugin(BasePlugin):
         for one in self.all():
             when = [triggers.schedule_text(t) if t["kind"] == "schedule" else triggers.event_text(t)
                     for t in one["triggers"] if t["kind"] != "voice"]
-            lines.append(f"{one['name']}: " + "; ".join(one["words"])
+            lines.append(f"{one['name']}: " + "; ".join(describe(step, typed=False) for step in one["steps"])
                          + (f" (runs {', '.join(when)})" if when else ""))
         return ToolResult("\n".join(lines) or "No protocols saved.", untrusted=True)
 
@@ -673,7 +673,7 @@ class ProtocolsPlugin(BasePlugin):
         else:
             self.draft = None
             return ToolResult(f"I couldn't make a protocol that works: {problem}", is_error=True)
-        words = "; ".join(f"{number}. {describe(step)}"
+        words = "; ".join(f"{number}. {describe(step, typed=False)}"
                           for number, step in enumerate(self.draft["steps"], 1))
         starts = [triggers.schedule_text(t) if t["kind"] == "schedule" else triggers.event_text(t)
                   for t in self.draft["triggers"] if t["kind"] != "voice"]

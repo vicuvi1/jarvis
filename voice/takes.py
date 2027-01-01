@@ -32,6 +32,9 @@ KEPT = 5
 MOST_SECS = 30
 # What a take is made with: choosing it writes these settings
 TAKE_SETTINGS = (*LIVE_VOICE, "tts", "kokoro_voice", "piper_voice")
+# Settings of one voice alone that stand outside the voice room: the others keep what they have now.
+OWN_SETTINGS = {"edge": ("edge_voice", "edge_voice_ro", "edge_rate", "edge_pitch"), "cartesia": ("cartesia_voice", "cartesia_voice_ro"),
+                "local": ("tts", "kokoro_voice", "piper_voice")}
 ENGINES = {"natural": "Kokoro", "kokoro": "Kokoro", "piper": "Piper", "supertonic": "Supertonic"}
 
 
@@ -57,8 +60,10 @@ class Takes:
         if not take:
             return {}
         order = order_from([take["place"], *order_of(now)]) or ("local",)
-        return take["settings"] | {"voice_order": list(order),
-                                   "voice_room": room.merged(now.get("voice_room"), {take["place"]: room.knobs(take["settings"], take["place"])})}
+        place = take["place"]
+        own = {key: value for key, value in take["settings"].items() if key in OWN_SETTINGS.get(place, ())}
+        knobs = {place: room.knobs(take["settings"], place)} if place in room.KNOBS else {}  # Microsoft's stand outside the room
+        return own | {"voice_order": list(order), "voice_room": room.merged(now.get("voice_room"), knobs)}
 
     def _voice(self, settings: dict, place: str):
         """The voice for these settings, the one of the take before when that fits. Loading a model takes a while."""

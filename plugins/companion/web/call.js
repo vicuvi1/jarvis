@@ -21,7 +21,8 @@ const call = { on: false, id: null, stream: null, context: null, meter: null, re
                audioAbort: null, line: null, small: false, live: null, byName: false, spokeAt: 0, bargeSince: 0,
                mode: "", attempt: null, calling: null, socketTry: null, abort: null, told: false, path: "", away: false,
                rang: false, says: "" };
-// rang: Jarvis called (ring.js); says: what it still has to say first, when the call takes turns
+// rang: Jarvis called (ring.js); says: what it still has to say first, when the call takes turns; listened: a
+// promise of whether the phone listened for the name before that call
 // mode: "live" (the line) or "turns" (voice messages), "" before either; path: the same in words, for the screen
 const QUIET_MS = 1000;
 const LONGEST_MS = 30000;
@@ -142,7 +143,7 @@ async function goLive(mine) {
     call.away = false;
     call.says = ""; // over the line Jarvis says it itself
     showPath("Live");
-    if (call.byName) setTimeout(() => call.live === line && line.muted() && toast("Tap the screen once, so you can hear Jarvis."), 1000);
+    if (call.byName || call.rang) setTimeout(() => call.live === line && line.muted() && toast("Tap the screen once, so you can hear Jarvis."), 1000);
   }
   return true;
 }
@@ -228,13 +229,12 @@ function dropOwnMic() {
 }
 
 /* The user ended it, so it doesn't start again by itself. After a call of Jarvis a phone that listened for
-   the name goes on with that. */
+   the name goes on with that, in the bar above the chat. */
 function endCall() {
-  const { rang } = call;
+  const { rang, listened } = call;
   if (!rang) localStorage.removeItem(LISTEN);
   stopCall();
-  if (rang && inApp) tellApp({ do: "done" }); // the call may have been taken over the lock screen
-  if (rang) listenAgain();
+  if (rang) listened.then((on) => on && token && !call.on && startCall(true));
 }
 
 /* The socket */
@@ -487,7 +487,7 @@ async function startCall(byName = false, rang = null) {
   $("hang-up").classList.add("on");
   $("hang-up-label").textContent = byName ? "Stop listening" : "End call";
   if (!(await openMic(mine))) return;
-  await call.context?.resume().catch(() => {});
+  await wakeSound();
   const says = rang && (await rang);
   if (call.id !== mine) return;
   if (rang && !says) {
@@ -497,7 +497,7 @@ async function startCall(byName = false, rang = null) {
   }
   if (rang) callWords((call.says = says));
   if (!byName) startMeter();
-  $("call-hide").hidden = false;
+  $("call-hide").hidden = call.rang && inApp; // the app may show this call over the lock screen, and never the chat there
   $("call-bar").hidden = $("call-screen").open;
   callState("calling", byName ? "Connecting to your PC…" : "Calling Jarvis…");
   if (!(inApp && byName)) stayOn();
@@ -540,6 +540,10 @@ function startMeter() {
   call.timer = setInterval(callTick, 50);
 }
 
+/* A browser may hold the sound back until the page is touched (a page opened from a notification): the call
+   doesn't wait for that. */
+const wakeSound = () => Promise.race([call.context?.resume().catch(() => {}), pause(1000)]);
+
 /* The screen stays on during a call. The phone lets go of this each time the page is left. */
 async function stayOn() {
   const mine = call.id;
@@ -573,12 +577,12 @@ function interruptCall() {
 
 /* Back after a locked screen or a real phone call: the sound was paused, or the microphone is gone. */
 async function wakeCall() {
-  if (inApp && call.live) agreeWithApp();
+  if (call.live?.app) agreeWithApp();
   if (!call.stream) return;
   if (call.stream.getAudioTracks()[0].readyState === "ended") return micGone();
   const mine = call.id;
   stayOn();
-  await call.context?.resume().catch(() => {});
+  await wakeSound();
   if (call.id !== mine) return; // the call ended while the phone woke up
   if (call.live) return call.live.unmute();
   if (!["listening", "thinking", "speaking"].includes(call.state)) return; // still calling
@@ -600,7 +604,8 @@ async function agreeWithApp() {
 
 function stopCall() {
   if (!call.on) return;
-  call.on = false;
+  if (call.rang && inApp) tellApp({ do: "done" }); // however it ended: the page leaves the lock screen
+  call.on = call.rang = false;
   call.mode = "";
   call.id = call.attempt = call.calling = null; // first: whatever still comes back finds no call to be part of
   call.abort?.abort();
@@ -780,7 +785,7 @@ $("call-hide").onclick = () => {
 };
 $("call-screen").addEventListener("close", () => {
   applyLook();
-  if (!call.small && !call.byName) stopCall();
+  if (!call.small && !call.byName) (call.rang ? endCall : stopCall)();
   call.small = false;
   $("call-bar").hidden = !call.on;
 });

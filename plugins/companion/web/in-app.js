@@ -63,6 +63,7 @@ async function openAppLine(on, byName) {
     throw error;
   }
   return {
+    app: true, // its own service holds this line, and knows best whether it still runs (agreeWithApp)
     muted: () => false,
     unmute() {},
     quiet: () => tellApp({ do: "quiet" }),

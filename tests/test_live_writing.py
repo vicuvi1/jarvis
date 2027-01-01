@@ -108,6 +108,25 @@ async def test_a_busy_service_or_a_broken_connection_is_tried_again(error):
         await llm.complete([], system="", model="claude-haiku-5-5", max_tokens=9, client=broken(error), on_event=lambda event: None)
 
 
+async def test_an_answer_that_broke_off_is_still_on_the_bill():
+    logged = []
+    client = broken(httpx2.RemoteProtocolError("the connection broke"))
+    begun = SimpleNamespace(model="claude-opus-5-6", content=[SimpleNamespace(text="x" * 4000)], usage=SimpleNamespace(
+        input_tokens=30_000, output_tokens=1, cache_read_input_tokens=None, cache_creation_input_tokens=500))
+    whole = client.beta.messages.stream
+
+    def stream(**request):
+        made = whole(**request)
+        made.current_message_snapshot = begun
+        return made
+
+    client.beta.messages.stream = stream
+    with pytest.raises(llm.LLMUnavailable):
+        await llm.complete([], system="", model="claude-opus-5-6", max_tokens=9, client=client, on_event=lambda event: None,
+                           log_usage=lambda *counts: logged.append(counts))
+    assert logged == [("claude-opus-5-6", 30_000, 1000, 0, 500)]
+
+
 async def test_a_refused_request_is_no_busy_service():
     error = anthropic.BadRequestError("wrong", response=httpx2.Response(400, request=ANSWER.request), body=None)
     with pytest.raises(llm.LLMError) as raised:

@@ -8,6 +8,7 @@ it was removed. The phone needs none of this, because it only talks to the PC.
 Two PCs with one key also share its free amount, so the files carry how much each one's voice has spoken.
 """
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
@@ -24,7 +25,7 @@ from core import providers
 from core.secrets import Secrets
 from core.settings import CLAUDE_KEY, SAVED_KEYS, VOICE_KEYS, env_var
 from ui.sync import this_pc
-from voice import cartesia, letters
+from voice import cartesia, letters, room
 from voice.speech_plan import order_of
 
 KIND = "jarvis-keys"
@@ -34,6 +35,7 @@ KNOWN = "key_sync_known"  # setting: what this PC last saw of each key: {name: {
 EVERY_SECS = 60
 COUNTS_EVERY_SECS = 300  # a file that changed only in the amounts spoken isn't uploaded every minute
 SHORTEST = 8
+VOICE_CHOICE = ("region", "voice", "voice_ro")  # of the voice room's knobs: what a key needs to speak at all
 LARGEST_FILE_BYTES = 1_000_000
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # without the letters that look alike
 # The plugins' keys that belong to the user's accounts
@@ -139,9 +141,9 @@ class KeySync:
 
     def write(self, data: dict, password: str):
         only_counts = self.written.get("keys") == data["keys"]
-        if data == self.written or only_counts and time.time() - self.written_at < COUNTS_EVERY_SECS:
-            return
         path = self.own_file()
+        if path.exists() and (data == self.written or only_counts and time.time() - self.written_at < COUNTS_EVERY_SECS):
+            return
         path.parent.mkdir(parents=True, exist_ok=True)
         salt = secrets.token_bytes(16) if not self.written else self.salt
         locked = self.fernet(salt, password).encrypt(json.dumps(data).encode()).decode()
@@ -157,10 +159,25 @@ class KeySync:
         found: dict = {f"app.{name}": env_var(name) for name in SAVED_KEYS}
         found |= {f"plugin.{plugin}.{key}": Secrets(plugin).get(key) for plugin, key in PLUGIN_KEYS}
         for account in providers.accounts(self.app.settings.all()):
-            if not providers.on_this_pc(account["base_url"]):
+            if account["has_key"] and not providers.on_this_pc(account["base_url"]):
                 found[f"account.{account['id']}"] = {
                     "key": providers.api_key(account), "models": sorted(account["models"], key=lambda model: model["id"])}
         return {name: value for name, value in found.items() if value}
+
+    def removed(self, name: str) -> bool:
+        """A key that isn't here any more: the user took it away. A list of services that came from an older settings
+        file has lost the service only, and its key is still in the keyring."""
+        kind, _, rest = name.partition(".")
+        if kind != "account":
+            return True
+        listed = any(account["id"] == rest for account in providers.accounts(self.app.settings.all()))
+        return not listed and not Secrets("app").get(providers.secret_name(rest))
+
+    def voices(self) -> dict:
+        """Which voice speaks with each key: another PC that gets the key starts with the same one."""
+        settings = self.app.settings.all()
+        return {place: {knob: room.knobs(settings, place)[knob] for knob in VOICE_CHOICE if knob in room.KNOBS[place]}
+                for place in VOICE_KEYS if place in room.KNOBS}
 
     def mark(self, value, password: str) -> str:
         """Tells whether a key changed, without keeping the key."""
@@ -190,13 +207,14 @@ class KeySync:
         for _, data in others:
             for name, one in data["keys"].items():
                 if one["changed"] > newest.get(name, {"changed": -1})["changed"] and self.fits(name, one):
-                    newest[name] = one
+                    newest[name] = one | {"voices": data.get("voices")}
         here, known = self.here(), self.app.settings.get(KNOWN, {})
         latest = max([time.time(), *(one["changed"] + 1 for one in newest.values())])  # a PC's clock can be behind
         mine = {}
         for name in {*here, *known}:
             before = known.get(name)
-            if before and before["mark"] == self.mark(here.get(name), password):
+            same = before and before["mark"] == self.mark(here.get(name), password)
+            if same or before and name not in here and not self.removed(name):
                 mine[name] = {"changed": before["changed"], "gone": before["gone"]}
             elif before:
                 mine[name] = {"changed": latest, "gone": name not in here}
@@ -219,7 +237,7 @@ class KeySync:
         cartesia.set_elsewhere([data["spoken"]["cartesia"] for _, data in others])
         keys = {name: one if one["gone"] else one | {"value": here[name]}
                 for name, one in sorted(mine.items()) if one["gone"] or name in here}
-        self.write({"keys": keys, "spoken": {"letters": letters.spoken(), "cartesia": cartesia.spoken()}}, password)
+        self.write({"keys": keys, "voices": self.voices(), "spoken": {"letters": letters.spoken(), "cartesia": cartesia.spoken()}}, password)
         return taken
 
     def fits(self, name: str, one: dict) -> bool:
@@ -229,6 +247,7 @@ class KeySync:
             value = one.get("value")
             return one["gone"] or (isinstance(value, dict) and bool(value.get("models")) and all(
                 isinstance(model.get(part), str) for model in value["models"] for part in ("id", "name", "model"))
+                and isinstance(value.get("key"), str) and value["key"] not in ("", "no-key")
                 and all(providers.good_address(model.get("base_url") or "") for model in value["models"]))
         known = rest in SAVED_KEYS if kind == "app" else tuple(rest.split(".")) in PLUGIN_KEYS and rest.split(".")[0] in self.app.manager.plugins
         return known and (one["gone"] or isinstance(one.get("value"), str))
@@ -239,6 +258,7 @@ class KeySync:
         value = None if one["gone"] else one["value"]
         if kind == "app" and value:
             Secrets("app").set(rest, value)
+            self.take_voice(rest, one.get("voices"))
         elif kind == "app":
             Secrets("app").delete(rest)
         elif kind == "plugin":
@@ -254,6 +274,24 @@ class KeySync:
             except providers.InUse:
                 logger.info(f"{name} was removed on another PC; it stays here because this PC uses it")
         return True
+
+    def take_voice(self, key_name: str, voices):
+        """The region belongs to the key. The voice only comes along when none is picked here."""
+        place = next((place for place, name in VOICE_KEYS.items() if name == key_name), "")
+        sent = room.clean({place: voices.get(place)} if isinstance(voices, dict) else {}).get(place, {})
+        now = self.app.settings.all()
+        here = room.knobs(now, place) if sent else {}
+        change = {knob: value for knob, value in sent.items() if knob in VOICE_CHOICE and (knob == "region" or not here["voice"])}
+        if change:
+            self.app.settings.set("voice_room", room.merged(now["voice_room"], {place: change}))
+
+    def leave_folder(self):
+        """Another shared folder is chosen: this PC's file doesn't stay behind in the old one."""
+        with self.lock:
+            self.written = {}
+            if self.password() and self.folder():
+                with contextlib.suppress(OSError):
+                    self.own_file().unlink(missing_ok=True)
 
     def use(self, taken: set[str]):
         """What needs a new start of the voice gets it; everything else reads its key when it needs it."""

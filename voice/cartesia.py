@@ -208,11 +208,12 @@ def spoken() -> dict:
 
 
 def set_elsewhere(others: list[dict]):
-    """What the user's other PCs used, each as spoken() says it; over once their month is."""
+    """What the user's other PCs used, each as spoken() says it; over once their month is. Within a month it only grows:
+    a PC whose file can't be read now used its credits all the same."""
     used = sum(one["used"] for one in others if one["again"] > today().isoformat())
     with LOCK:
         count = _read()
-        if count["elsewhere"] != used:
+        if used > count["elsewhere"]:
             _write(count | {"elsewhere": used})
 
 

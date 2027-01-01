@@ -321,6 +321,7 @@ const voiceRoom = (() => {
     const found = await prefs("room", "voices", place);
     if (!found) return;
     if (!found.error) lists[place] = found;
+    Object.assign(knobs[place], found.picked);
     if (chosen !== place) return;
     fillKnobs($("voice-service"), place);
     if ($("service-voices-note")) $("service-voices-note").textContent = found.error || "";

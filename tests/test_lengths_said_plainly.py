@@ -1,7 +1,7 @@
 """\"Set a timer for 1 hour 30 minutes\", without "and", is how most people say it: it went to Claude."""
 import pytest
 
-from plugins.timers.plugin import TimersPlugin, say_duration
+from plugins.timers.plugin import say_duration, spoken_length
 from tests.test_first_plugins import jarvis  # noqa: F401
 
 
@@ -9,7 +9,7 @@ async def length_of(jarvis, said: str) -> str | None:  # noqa: F811
     found = jarvis.router.find(said)
     if not found:
         return None
-    seconds = TimersPlugin.length(None, found[2].groups)
+    seconds = spoken_length(found[2].groups)
     return seconds and say_duration(seconds)
 
 

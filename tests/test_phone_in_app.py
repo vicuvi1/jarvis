@@ -343,3 +343,105 @@ async def test_answer_on_the_phones_own_screen_takes_the_call(companion, app):  
         page.wait_for_function("() => told.some((message) => message.do === 'done')")
 
     await in_the_app(companion, go)
+
+
+async def test_however_a_call_of_jarvis_ends_the_page_leaves_the_lock_screen(companion, app):  # noqa: F811
+    """The app shows that call over the lock screen: the chat must never be left there."""
+    loop = asyncio.get_running_loop()
+
+    def go(phone):
+        page = phone.page
+
+        def rings():
+            asyncio.run_coroutine_threadsafe(companion.ringer.ring("Dinner?"), loop).result(5)
+            page.evaluate("(id) => { told.length = 0; jarvisApp.say({ type: 'answer', id }); }", companion.ringer.now.id)
+
+        def taken():
+            rings()
+            page.wait_for_function("() => Boolean(call.live)")
+            assert page.locator("#call-hide").is_hidden(), "no way to the chat during this call"
+
+        def left():
+            page.wait_for_function("() => told.some((message) => message.do === 'done')")
+            assert page.evaluate(DID).count("done") == 1 and not page.evaluate("call.on")
+
+        taken()
+        page.keyboard.press("Escape")  # and the phone's back button
+        expect(page.locator("#call-screen")).to_be_hidden()
+        left()
+        taken()
+        page.evaluate("micGone()")
+        left()
+        page.keyboard.press("Escape")
+        page.evaluate("theApp.refuses = { status: 403, error: 'Private chat is on at the PC.' }")
+        rings()
+        left()
+        page.keyboard.press("Escape")
+        page.evaluate("theApp.refuses = null; told.length = 0")
+        page.click("#call")  # an ordinary call was never over the lock screen
+        page.wait_for_function("() => Boolean(call.live)")
+        expect(page.locator("#call-hide")).to_be_visible()
+        page.click("#hang-up")
+        expect(page.locator("#call-screen")).to_be_hidden()
+        assert "done" not in page.evaluate(DID)
+
+    await in_the_app(companion, go)
+
+
+async def test_after_a_call_of_jarvis_the_phone_goes_on_listening_for_its_name(companion, app):  # noqa: F811
+    loop = asyncio.get_running_loop()
+
+    def go(phone):
+        page = phone.page
+
+        def call_and_hang_up():
+            asyncio.run_coroutine_threadsafe(companion.ringer.ring(), loop).result(5)
+            page.evaluate("(id) => jarvisApp.say({ type: 'answer', id })", companion.ringer.now.id)
+            page.wait_for_function("() => Boolean(call.live) && call.rang")
+            page.evaluate("told.length = 0")
+            page.click("#hang-up")
+            expect(page.locator("#call-screen")).to_be_hidden()
+
+        page.click("#listen")
+        page.wait_for_function("() => Boolean(call.live)")
+        call_and_hang_up()
+        page.wait_for_function("() => told.some((message) => message.do === 'open' && message.byName)")
+        expect(page.locator("#call-bar")).to_be_visible()
+        assert page.evaluate("call.byName")
+        page.click("#bar-hang-up")
+        assert not page.evaluate("call.on")
+        call_and_hang_up()  # it didn't listen before this one
+        page.wait_for_timeout(300)
+        assert "open" not in page.evaluate(DID) and not page.evaluate("call.on")
+
+    await in_the_app(companion, go)
+
+
+async def test_the_pages_own_line_outlives_a_look_at_another_app(companion, app):  # noqa: F811
+    """Without a direct line the page holds the call itself, and the app's service knows nothing of it."""
+    def go(phone):
+        page = phone.page
+        page.evaluate("appCan = ['session']; openLine = async () => ({ muted: () => false, unmute() {}, quiet() {}, close() {} })")
+        page.click("#call")
+        expect(page.locator("#call-path")).to_have_text("Live")
+        page.evaluate("wakeCall()")
+        page.wait_for_timeout(300)
+        assert "session" not in page.evaluate(DID) and page.evaluate("call.on")
+
+    await in_the_app(companion, go)
+
+
+async def test_behind_another_app_only_the_phone_itself_rings(companion, app):  # noqa: F811
+    def go(phone):
+        page = phone.page
+        ring = "showRing({ type: 'ring', id: 'a', words: '', secs: 45 })"
+        page.evaluate("appRings = true; Object.defineProperty(document, 'hidden', { value: true, configurable: true })")
+        page.evaluate(ring)
+        assert not page.evaluate("Boolean(ringing)")
+        page.evaluate("appRings = false")  # without the app's notifications the page is all there is
+        page.evaluate(ring)
+        assert page.evaluate("ringing.id") == "a"
+        page.evaluate("ringOver('a')")
+        assert not page.evaluate("Boolean(ringing)")
+
+    await in_the_app(companion, go)

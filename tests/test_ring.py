@@ -6,10 +6,11 @@ import sys
 import time
 
 import pytest
-from playwright.sync_api import expect
+from playwright.sync_api import expect, sync_playwright
 
 from plugins.companion import call_check, push, ring
 from plugins.companion.ring import NO_PHONE, NO_WAY, RINGING_ALREADY, TOO_OFTEN
+from tests.desktop_page import chromium
 from tests.test_companion import companion, paired  # noqa: F401
 from tests.test_first_plugins import jarvis, say  # noqa: F401
 from tests.test_phone_app import SUBSCRIPTION, app  # noqa: F401
@@ -58,6 +59,7 @@ async def test_a_ring_reaches_the_open_page_and_the_notifications_and_answering_
     assert event["type"] == "ring" and event["secs"] == ring.RING_SECS
     await until(lambda: pushed)
     assert pushed[0][0]["ring"] == event["id"] and pushed[0][1] == ring.RING_SECS, "a late notification never rings"
+    assert pushed[0][0]["body"] == "Tap to talk."
     assert (await companion.ringer.ring())[1] == RINGING_ALREADY
     late = companion.listen(device)
     assert late.get_nowait()["id"] == event["id"], "a page opened meanwhile rings too"
@@ -71,8 +73,13 @@ async def test_a_ring_reaches_the_open_page_and_the_notifications_and_answering_
     assert companion.ringer.last.state == "answered"
     kinds = [page.get_nowait()["type"] for _ in range(page.qsize())]
     assert kinds == ["note", "ring_over"], "what Jarvis says also stands in the chat"
-    assert (await companion.client.post("/api/ring/answer", json={"id": event["id"]}, headers=headers)).status == 410
+    again = await companion.client.post("/api/ring/answer", json={"id": event["id"]}, headers=headers)
+    assert "it's Jarvis" in (await again.json())["says"], "the answer got lost on the way: the same phone hears it again"
+    assert len(chat(companion)) == 1
+    other = await paired(companion)
+    assert (await companion.client.post("/api/ring/answer", json={"id": event["id"]}, headers=other)).status == 410
     assert companion.ringer.greeting(device["id"]) and not companion.ringer.greeting(device["id"]), "said once"
+    assert (await companion.client.post("/api/ring/answer", json={"id": event["id"]}, headers=headers)).status == 410
 
 
 async def test_the_android_app_hears_calls_and_notes_while_it_is_closed(companion):  # noqa: F811
@@ -112,16 +119,21 @@ async def test_declining_needs_only_the_rings_own_id_and_a_missed_one_becomes_a_
     await companion.client.post("/api/ring/decline", json={"id": companion.ringer.now.id})
     await until(lambda: not companion.ringer.now)
     assert companion.ringer.last.state == "declined" and chat(companion) == []
+    await until(lambda: len(pushed) == 2)
+    assert pushed[1][0]["over"] == companion.ringer.last.id, "another phone's notification stops ringing"
+    assert all("laundry" not in note["body"] for note, _ in pushed), "a locked phone never shows why Jarvis calls"
+    pushed.clear()
 
     monkeypatch.setattr(ring, "RING_SECS", 0.1)
     await companion.ringer.ring("The laundry is done.")
     await until(lambda: chat(companion))
     assert chat(companion) == ["I called you. The laundry is done."]
-    await until(lambda: len(pushed) == 3)
+    await until(lambda: len(pushed) == 2)
     assert pushed[-1][0]["tag"] == "ring", "it takes the place of the ringing notification"
 
 
 async def test_a_planned_call_rings_when_its_time_has_come(companion, jarvis, pushed, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ring, "SETTLE_SECS", 0)
     await paired(companion)
     companion.subscribe(companion.phones()[0], SUBSCRIPTION)
     assert await say(jarvis, "call me in ten minutes") == "I'll call your phone in 10 minutes."
@@ -143,11 +155,85 @@ async def test_a_planned_call_rings_when_its_time_has_come(companion, jarvis, pu
     assert await say(jarvis, "don't call me") == "I wasn't going to call you."
 
 
-async def test_a_call_the_pc_slept_through_is_told_instead(companion):  # noqa: F811
+async def test_a_call_the_pc_slept_through_is_told_instead(companion, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ring, "SETTLE_SECS", 0)
     await paired(companion)
     companion.ringer.plan(time.time() - 3600, "Time for the pills.")
     await companion.ringer.run_due()
     assert not companion.ringer.now and "Time for the pills." in chat(companion)[0] and "asleep" in chat(companion)[0]
+
+
+async def test_after_a_sleep_a_planned_call_waits_until_the_phones_are_back(companion, pushed, monkeypatch):  # noqa: F811
+    await paired(companion)
+    companion.subscribe(companion.phones()[0], SUBSCRIPTION)
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(ring.time, "time", lambda: clock[0])
+    await companion.ringer.run_due()
+    companion.ringer.plan(clock[0] + 300, "Pills.")
+    clock[0] += 420  # the PC slept meanwhile
+    await companion.ringer.run_due()
+    assert not companion.ringer.now and companion.ringer.planned()
+    for _ in range(ring.SETTLE_SECS // 5):
+        clock[0] += 5
+        await companion.ringer.run_due()
+    assert companion.ringer.now and not companion.ringer.planned()
+    companion.ringer.now.end("declined")
+    await until(lambda: not companion.ringer.now)
+    companion.ringer.plan(clock[0] + 4, "Dinner.")
+    clock[0] += 5
+    await companion.ringer.run_due()
+    assert companion.ringer.now, "without a sleep it rings at once"
+
+
+async def test_a_call_that_finds_the_user_talking_becomes_a_note(companion, pushed):  # noqa: F811
+    await paired(companion)
+    companion.subscribe(companion.phones()[0], SUBSCRIPTION)
+    await companion.ringer.ring("The laundry is done.")
+    await companion.client.post("/api/ring/decline", json={"id": companion.ringer.now.id, "busy": True})
+    await until(lambda: chat(companion))
+    assert companion.ringer.last.state == "missed" and chat(companion) == ["I called you. The laundry is done."]
+
+
+async def test_cancel_the_call_is_only_taken_when_a_call_to_the_phone_is_meant(companion, jarvis):  # noqa: F811
+    await paired(companion)
+    assert await say(jarvis, "cancel the call") is None, "Claude hears it: a call to the dentist may be on"
+    companion.ringer.plan(time.time() + 900, "")
+    assert await say(jarvis, "cancel the call") == "Okay, I won't call."
+
+
+async def test_an_app_that_was_out_of_reach_gets_the_notes_it_missed(companion):  # noqa: F811
+    headers = await paired(companion)
+    device = companion.phones()[0]
+
+    async def heard(since: str) -> list[dict]:
+        """What the app gets at once when it connects."""
+        stream = await companion.client.get(f"/api/app/events{since}", headers=headers)
+        events = []
+        while True:
+            try:
+                line = await asyncio.wait_for(stream.content.readline(), 0.3)
+            except TimeoutError:
+                stream.close()
+                await until(lambda: not companion.app_lines)
+                return events
+            if line.startswith(b"data: "):
+                events.append(json.loads(line[6:]))
+
+    [start] = await heard("?since=0")
+    assert start["type"] == "seen", "an app that starts now isn't told what is long over"
+    await companion.notify("The timer is over.")
+    await companion.tell_phones("I called you. Pills.", tag="ring")
+    *missed, seen = await heard(f"?since={start['id']}")
+    assert [note["body"] for note in missed] == ["The timer is over.", "I called you. Pills."]
+    assert seen["id"] >= missed[-1]["id"] > missed[0]["id"] > start["id"]
+    assert [event["type"] for event in await heard(f"?since={seen['id']}")] == ["seen"], "each note once"
+    assert await heard("") == [], "an app from before the numbers would show them again and again"
+    companion.manager.private = True
+    await companion.notify("Something private.")
+    companion.manager.private = False
+    assert [event["type"] for event in await heard(f"?since={seen['id']}")] == ["seen"]
+    companion.forget_phone(device["id"])
+    assert not companion.app_notes
 
 
 async def test_claude_can_call_now_or_later_but_not_all_evening(companion, pushed):  # noqa: F811
@@ -263,10 +349,79 @@ async def test_the_page_rings_and_its_call_begins_with_jarvis(companion, app, mo
         assert rings()[0], "ringing while you talk is only a line on the screen"
         expect(page.locator("#toast")).to_contain_text("Jarvis wants to talk to you")
         expect(page.locator("#ring-screen")).to_be_hidden()
+        expect(page.locator("#chat .msg.jarvis").last).to_contain_text("I called you.")
         page.click("#hang-up")
         expect(page.locator("#call-screen")).to_be_hidden()
 
     await use(companion, GALAXY, go, args=FAKE_MICROPHONE)
+
+
+async def test_answering_goes_on_when_the_network_was_away_for_a_moment(companion, app):  # noqa: F811
+    loop = asyncio.get_running_loop()
+
+    def go(phone):
+        page, lost = phone.page, []
+
+        def once(route):
+            if len(lost) == 2:
+                return route.continue_()
+            lost.append(route)
+            return route.abort()
+
+        page.route("**/api/ring/answer", once)
+        page.evaluate("void (AudioContext.prototype.resume = () => new Promise(() => {}))")  # a browser that waits for a touch
+        asyncio.run_coroutine_threadsafe(companion.ringer.ring("Dinner?"), loop).result(5)
+        page.click("#ring-answer")
+        expect(page.locator("#call-words")).to_have_text("Hi, it's Jarvis. Dinner?", timeout=10000)
+        assert len(lost) == 2 and companion.ringer.last.state == "answered"
+        page.click("#hang-up")
+
+    await use(companion, GALAXY, go, args=FAKE_MICROPHONE)
+
+
+SERVICE_WORKER = """() => {
+  window.shown = [];
+  window.pages = [];
+  const live = () => shown.filter((one) => !one.closed);
+  window.registration = {
+    async showNotification(title, more) {
+      for (const one of live()) if (one.tag && one.tag === more.tag) one.closed = true;
+      shown.push({ title, ...more, close() { this.closed = true; } });
+    },
+    getNotifications: async ({ tag }) => live().filter((one) => one.tag === tag),
+  };
+  window.clients = { matchAll: async () => pages };
+  const wait = window.setTimeout.bind(window);
+  window.setTimeout = (run, ms) => wait(run, ms / 50);
+}"""
+
+
+def test_a_notification_rings_until_the_call_is_over_and_never_over_the_note_that_follows():
+    """web/sw.js, with a stand-in for the phone's notifications. Its five seconds are a tenth of one here."""
+    with sync_playwright() as playwright:
+        browser = chromium(playwright)
+        page = browser.new_page()
+        page.evaluate(SERVICE_WORKER)
+        page.add_script_tag(path="plugins/companion/web/sw.js")
+        note = "{ title: 'Jarvis is calling', body: 'Tap to talk.', ring: 'r1', secs: 45 }"
+        page.evaluate(f"void ringOut({note})")
+        page.wait_for_function("shown.length >= 3")  # it sounds again and again
+        page.evaluate("ringOver({ title: 'Jarvis', body: 'You answered on another device.', over: 'other' })")
+        assert page.evaluate("shown.at(-1).data.ring") == "r1", "another call's end is nothing to this one"
+        page.evaluate("ringOver({ title: 'Jarvis', body: 'You answered on another device.', over: 'r1' })")
+        count = page.evaluate("shown.length")
+        page.wait_for_timeout(400)
+        assert page.evaluate("shown.length") == count and page.evaluate("shown.at(-1).silent")
+        page.evaluate("ringOver({ title: 'Jarvis', body: 'The call is over.', over: 'r1' })")
+        assert page.evaluate("shown.length") == count, "said once, and never to a phone where it was wiped away"
+
+        page.evaluate(f"void ringOut({note})")
+        page.wait_for_function(f"shown.length > {count}")
+        page.evaluate("registration.showNotification('Jarvis', { body: 'I called you.', tag: 'ring' })")  # nobody took it
+        count = page.evaluate("shown.length")
+        page.wait_for_timeout(400)
+        assert page.evaluate("shown.length") == count and page.evaluate("shown.at(-1).body") == "I called you."
+        browser.close()
 
 
 async def test_answer_in_a_notification_takes_the_call_when_the_page_opens(companion, app):  # noqa: F811

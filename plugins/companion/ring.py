@@ -20,6 +20,8 @@ RING_SECS = 45
 GREETING_SECS = 90  # how long an answered call may take to join before Jarvis keeps its words to itself
 MOST_BY_ITSELF, WITHIN_SECS = 4, 15 * 60  # so a mistake never makes the phone ring all evening
 LATE_SECS = 10 * 60  # a planned call the PC slept through for longer than this becomes a note
+ASLEEP_SECS = 60  # nobody looked for planned calls for this long: the PC slept, or Jarvis was closed
+SETTLE_SECS = 90  # after that the phones need a moment to find the PC again
 LONGEST_WORDS = 600
 HELLO = {"en": "Hi, it's Jarvis.", "ro": "Salut, sunt Jarvis."}
 WHAT_NOW = {"en": "What can I do for you?", "ro": "Cu ce te ajut?"}
@@ -27,6 +29,7 @@ NO_PHONE = 'No phone is paired yet. Say "pair my phone" first.'
 NO_WAY = ("I can't reach your phone now. Open Jarvis on it, or turn on notifications there, and I can ring it.")
 RINGING_ALREADY = "Your phone is ringing already."
 TOO_OFTEN = "I called you a few times just now, so I sent a note instead."
+OVER_WORDS = {"answered": "You answered on another device.", "declined": "The call is over."}
 
 
 class Ring:
@@ -57,6 +60,8 @@ class Ringer:
         self.now: Ring | None = None
         self.last: Ring | None = None
         self.greetings: dict[int, tuple[str, float]] = {}  # device → what Jarvis says first, until when
+        self.took: tuple[str, int, str] = ("", 0, "")  # the call answered last: its id, the phone, Jarvis's words
+        self.looked = self.awake_since = 0.0  # planned calls: the last look, and the first one after a sleep
         self.by_itself: deque[float] = deque(maxlen=MOST_BY_ITSELF)
         self.store = companion.ctx.store
         self.store.execute("CREATE TABLE IF NOT EXISTS planned_calls (id INTEGER PRIMARY KEY, due REAL, words TEXT)")
@@ -89,7 +94,8 @@ class Ringer:
         if by_itself:
             self.by_itself.append(time.time())
         companion.broadcast(ring.event(), apps=True)
-        spawn(companion.push_note({"title": "Jarvis is calling", "body": words or "Tap to talk.", "ring": ring.id,
+        # A locked phone shows this, so it never says why Jarvis calls
+        spawn(companion.push_note({"title": "Jarvis is calling", "body": "Tap to talk.", "ring": ring.id,
                                    "secs": RING_SECS}, companion.push_rows(), RING_SECS), "ringing the phone")
         spawn(self.wait(ring), "the phone rings")
         return True, "I'm calling your phone."
@@ -103,6 +109,9 @@ class Ringer:
         self.companion.broadcast({"type": "ring_over", "id": ring.id, "state": ring.state}, apps=True)
         if ring.state == "missed":
             await self.companion.tell_phones(f"I called you. {ring.words}".strip(), tag="ring")
+        else:  # the browsers' notifications go on ringing until they are told
+            await self.companion.push_note({"title": "Jarvis", "body": OVER_WORDS[ring.state], "over": ring.id},
+                                           self.companion.push_rows(), RING_SECS)
 
     def answer(self, device: dict, ring_id: str) -> str | None:
         """This phone takes the call. What Jarvis says first, or None when it doesn't ring any more."""
@@ -110,13 +119,21 @@ class Ringer:
             return None
         says = self.first_words(self.now.words)
         self.greetings[device["id"]] = says, time.monotonic() + GREETING_SECS
+        self.took = ring_id, device["id"], says
         self.now.end("answered")
         return says
 
-    def decline(self, ring_id: str) -> bool:
+    def answered_by(self, device: dict, ring_id: str) -> str | None:
+        """Jarvis's first words again, for the phone that took this call and never got them (the network changed)."""
+        taken, owner, says = self.took
+        waits = self.greetings.get(owner, ("", 0))[1] > time.monotonic()
+        return says if taken and waits and owner == device["id"] and secrets.compare_digest(taken, ring_id) else None
+
+    def decline(self, ring_id: str, busy: bool = False) -> bool:
+        """busy: nobody said no, the phone is already in a call with Jarvis. Then it becomes a note."""
         if not self.now or not secrets.compare_digest(self.now.id, ring_id):
             return False
-        self.now.end("declined")
+        self.now.end("missed" if busy else "declined")
         return True
 
     def greeting(self, device_id: int) -> str:
@@ -140,10 +157,15 @@ class Ringer:
     async def run_due(self):
         """Every few seconds: the planned call whose time has come. In private chat it waits until that is over."""
         now = time.time()
+        if now - self.looked > ASLEEP_SECS:
+            self.awake_since = now
+        self.looked = now
         due = next((row for row in self.planned() if row[1] <= now), None)
         if not due or self.now or self.companion.ctx.is_private():
             return
         call_id, when, words = due
+        if when < self.awake_since and now - self.awake_since < SETTLE_SECS:
+            return
         self.store.execute("DELETE FROM planned_calls WHERE id=?", (call_id,))
         clock = datetime.fromtimestamp(when).strftime("%H:%M")
         if now - when > LATE_SECS:

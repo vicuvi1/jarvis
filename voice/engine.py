@@ -436,15 +436,18 @@ class VoiceEngine:
             tts.second_for = lambda text: language_of(text) == other_language
             tts.online = getattr(tts, "online", None) or Online(HOST)
 
-    async def _change_voice(self, settings: dict):
-        """The voice room's settings, once nobody speaks: a reply keeps the voice it began with."""
+    async def _change_voice(self):
+        """The voice room's newest settings, once nobody speaks: a reply keeps the voice it began with."""
         tts = self.tts
         while self.status != "idle" or self.checking:
             if self.tts is not tts:
                 return
             await asyncio.sleep(0.1)
-        if self.tts is not tts or not self.takes_voice(settings):
+        if self.tts is not tts:
             return  # the voice started again meanwhile, with the newest settings
+        settings = self.started_with[0]  # several changes can wait here; the last one counts
+        if not self.takes_voice(settings):
+            return
         both = self._speaks_both(settings)
         old = {*change_voice(tts, settings, both), tts.second} - {None}
         self.speech_plan = plan_speech(settings, both)
@@ -456,7 +459,7 @@ class VoiceEngine:
     async def _apply_live(self, settings: dict):
         if self.started_with and any(self.started_with[0].get(key) != settings.get(key) for key in LIVE_VOICE) and self.takes_voice(settings):
             self.started_with = (self.started_with[0] | {key: settings[key] for key in LIVE_VOICE if key in settings}, self.started_with[1])
-            spawn(self._change_voice(settings), "voice change")
+            spawn(self._change_voice(), "voice change")
         self.follow_up = settings["follow_up"]
         self.barge_in = settings["barge_in"]
         self._set_voice_volume()

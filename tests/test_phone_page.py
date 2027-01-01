@@ -285,6 +285,8 @@ async def test_what_jarvis_did_for_an_answer(companion, app):  # noqa: F811
         page, last = phone.page, phone.page.locator("#chat .msg.jarvis").last
         page.click("#chips button")
         expect(last).to_have_text("Thinking…")
+        while not asked:
+            page.wait_for_timeout(20)
         tell("reply_part", text="", steps=[STEPS[0] | {"status": "ok"}, STEPS[1] | {"status": "running", "sources": []}])
         expect(last.locator(".step-line")).to_have_text(["Checked today's calendar", "Searching the web trains to Brașov"])
         tell("reply_part", text="There are two.", steps=[STEPS[0] | {"status": "ok"}, STEPS[1]])

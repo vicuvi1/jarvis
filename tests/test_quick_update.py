@@ -273,7 +273,7 @@ def start_file(code: str, tmp_path: Path) -> subprocess.CompletedProcess:
     """Runs jarvis.pyw --try after `code`, with an empty user folder."""
     script = (f"import runpy, sys; {code}; sys.argv = ['jarvis.pyw', '--try']; "
               f"sys.path.insert(0, {str(ROOT)!r}); runpy.run_path({str(ROOT / 'jarvis.pyw')!r}, run_name='__main__')")
-    return subprocess.run([sys.executable, "-c", script], check=False, cwd=ROOT, timeout=170, capture_output=True, text=True,
+    return subprocess.run([sys.executable, "-c", script], check=False, cwd=ROOT, timeout=170, capture_output=True, encoding="utf-8", errors="replace",
                           env=os.environ | {"LOCALAPPDATA": str(tmp_path)})
 
 

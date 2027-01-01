@@ -29,7 +29,7 @@ from core import llm, providers, usage
 from core.paths import PROJECT_DIR
 from core.secrets import Secrets
 from core.settings import Settings, env_var
-from plugins.growth import night_text, source_policy
+from plugins.growth import night_text, planner, source_policy
 
 BRANCH = "growth/night"
 PACKED = "SOURCE.zip"  # the source an installed Jarvis carries (jarvis.spec)
@@ -38,10 +38,14 @@ CLAUDE_MODELS = ("claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6")
 IDLE_SECS = 10 * 60  # nobody touched the PC for so long: it is free
 AGAIN_SECS = 30 * 86400  # a part that didn't change is read again after this
 REST_SECS = {"limit": 10 * 60, "offline": 5 * 60}  # after "too many requests", and without a connection
+RESTS = "the service, after too many requests"
 MOST_RESTS = 8  # so often in a row nothing came back: enough for this night
 ANSWER_TOKENS = 6000
+LONG_ANSWER_TOKENS = 16_000  # the second try, when the first answer was cut off
+MOST_REFUSED = 3  # parts in a row the service wouldn't read: then it isn't the part
 CHARS_PER_TOKEN = 3
 SHOWN_FINDS, SHOWN_NIGHTS = 60, 14
+CUT_OFF = ("max_tokens", "model_context_window_exceeded")
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CHOICES = {"on_": (0, 1), "start": (0, 23), "until": (0, 23), "parts": (1, 500), "cents": (0, 10_000), "fix": (0, 1)}
 
@@ -97,7 +101,7 @@ def create(store):
         CREATE TABLE IF NOT EXISTS night_runs (id INTEGER PRIMARY KEY, night TEXT, by_ TEXT, started REAL, ends REAL,
             ended REAL, state TEXT DEFAULT 'working', why TEXT DEFAULT '', model TEXT, parts INTEGER DEFAULT 0,
             found INTEGER DEFAULT 0, thrown INTEGER DEFAULT 0, fixed INTEGER DEFAULT 0, requests INTEGER DEFAULT 0,
-            tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0, dollars REAL);
+            tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0, dollars REAL, skipped INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS night_read (digest TEXT PRIMARY KEY, path TEXT, read REAL);
         CREATE TABLE IF NOT EXISTS night_finds (id INTEGER PRIMARY KEY, key TEXT UNIQUE, run INTEGER, at REAL, path TEXT,
             line INTEGER, kind TEXT, title TEXT, why TEXT, before TEXT, after TEXT, state TEXT DEFAULT 'open',
@@ -134,16 +138,35 @@ def git(root: Path, *args: str, text: str | None = None, index: Path | None = No
     return done.stdout.decode("utf-8", errors="replace")
 
 
+def looked_at(root: Path) -> bool:
+    """The owner has BRANCH open, in this folder or another worktree. Moving it then would change what git thinks
+    of their files, and its fixes are in the files although the owner took none of them yet."""
+    try:
+        return f"branch refs/heads/{BRANCH}\n" in git(root, "worktree", "list", "--porcelain")
+    except (subprocess.SubprocessError, OSError):
+        return False
+
+
+def base(root: Path, ref: str) -> str:
+    """What the next fix stands on: the branch, or the owner's newest commit once that has all of the branch."""
+    head = git(root, "rev-parse", "HEAD").strip()
+    try:
+        tip = git(root, "rev-parse", "--verify", "--quiet", ref).strip()
+        return head if git(root, "merge-base", tip, head).strip() == tip else tip
+    except subprocess.CalledProcessError:
+        return head
+
+
 def commit_fix(root: Path, find: dict) -> str:
     """The fix as one commit on BRANCH, or "" when it doesn't fit there. Works on git's own store with an index
     of its own: the owner's files, index and branch are never touched."""
     ref = f"refs/heads/{BRANCH}"
-    index = Path(git(root, "rev-parse", "--absolute-git-dir").strip()) / "jarvis-growth-index"
+    index = None
     try:
-        tip = git(root, "rev-parse", "--verify", "--quiet", ref).strip()
-    except subprocess.CalledProcessError:
-        tip = git(root, "rev-parse", "HEAD").strip()
-    try:
+        if looked_at(root):
+            return ""
+        index = Path(git(root, "rev-parse", "--absolute-git-dir").strip()) / "jarvis-growth-index"
+        tip = base(root, ref)
         there = git(root, "show", f"{tip}:{find['path']}").replace("\r\n", "\n")
         changed, problem = night_text.changed(find["path"], there, find["before"], find["after"])
         if problem:
@@ -159,7 +182,8 @@ def commit_fix(root: Path, find: dict) -> str:
     except (subprocess.SubprocessError, OSError, IndexError):
         return ""
     finally:
-        index.unlink(missing_ok=True)
+        if index:
+            index.unlink(missing_ok=True)
 
 
 class NightShift:
@@ -172,6 +196,8 @@ class NightShift:
         self.pc = lambda: ""  # the plugin says why the PC should be left alone (a low battery, heavy work)
         self.packed = PROJECT_DIR / PACKED
         self.reading, self.waits, self.rests, self.rest_until = "", "", 0, 0.0
+        self.refusals = 0  # parts in a row the service wouldn't read
+        self.begun: dict | None = None  # the part whose answer is here while its finds are still doubted
         self.trail = deque(maxlen=5)  # what was read just now, newest first, for the page
         create(self.store)
 
@@ -253,6 +279,27 @@ class NightShift:
         if run:
             self.store.execute("UPDATE night_runs SET state=?, why=?, ended=? WHERE id=?", (state, why, self.clock(), run["id"]))
 
+    def so_far(self) -> dict:
+        """What this night read and cost, in all its runs: the owner may begin it more than once."""
+        return rows(self.store, "SELECT COALESCE(SUM(parts), 0) + COALESCE(SUM(skipped), 0) AS parts, COALESCE(SUM(dollars), 0) AS dollars "
+                                "FROM night_runs WHERE night=?", night_of(self.clock()))[0]
+
+    def enough(self) -> str:
+        """Why this night is full, or ""."""
+        chosen, used = self.choice(), self.so_far()
+        if used["parts"] >= chosen["parts"]:
+            return f"The {chosen['parts']} parts for one night are read."
+        ai = self.ai()
+        price = self.price(ai) if ai else None
+        return self.too_dear(chosen) if price and used["dollars"] + ANSWER_TOKENS * price[1] / 1e6 > chosen["cents"] / 100 else ""
+
+    @staticmethod
+    def too_dear(chosen: dict) -> str:
+        return f"The most for one night (${chosen['cents'] / 100:.2f}) is reached."
+
+    def paused(self) -> bool:
+        return self.watcher.halted() or planner.paused(self.store, self.clock())
+
     def cannot(self) -> str:
         """Why no night can begin at all, for the owner; "" when everything is ready."""
         if not self.choice()["service"]:
@@ -263,7 +310,7 @@ class NightShift:
 
     def not_now(self, by: str) -> str:
         """Why the next part has to wait, or ""."""
-        if self.watcher.halted():
+        if self.paused():
             return "Growth is paused"
         if busy := self.watcher.busy(True):
             return busy
@@ -279,12 +326,12 @@ class NightShift:
         if not chosen["on_"] or self.cannot() or not in_hours(datetime.fromtimestamp(now).hour, chosen["start"], chosen["until"]):
             return False
         return not self.store.execute("SELECT 1 FROM night_runs WHERE night=? AND by_ != 'you'", (night_of(now),)).fetchone() \
-            and not self.not_now("clock")
+            and not (self.so_far()["parts"] and self.enough()) and not self.not_now("clock")
 
     def good_night(self) -> bool:
         """The owner goes to sleep: begin now. False when there is nothing to do."""
         chosen = self.choice()
-        if not chosen["on_"] or self.cannot() or self.watcher.halted() or self.pc():
+        if not chosen["on_"] or self.cannot() or self.paused() or self.pc() or (not self.run() and self.enough()):
             return False
         if not self.run():
             self.begin("good night", next_end(datetime.fromtimestamp(self.clock()), chosen["until"]))
@@ -301,13 +348,12 @@ class NightShift:
         if self.clock() > run["ends"]:
             self.end("done", "The night was over.")
             return False
-        self.waits = self.not_now(run["by_"]) or ("the service, after too many requests" if self.clock() < self.rest_until else "")
+        self.waits = self.not_now(run["by_"]) or (RESTS if self.clock() < self.rest_until else "")
         if self.waits:
             return True
         problem = self.cannot()
-        chosen = self.choice()
-        if problem or run["parts"] >= chosen["parts"]:
-            self.end("failed" if problem else "done", problem or f"The {chosen['parts']} parts for one night are read.")
+        if problem or self.enough():
+            self.end("failed" if problem else "done", problem or self.enough())
             return False
         trouble = await asyncio.to_thread(self.trouble)
         part = self.next_part(await asyncio.to_thread(self.parts), trouble)
@@ -318,40 +364,59 @@ class NightShift:
         return self.run() is not None
 
     async def look_at(self, part: dict, trouble: list[str]):
+        """Asks about one part, then doubts each find. What is here already is never paid for twice: a part whose
+        doubting was cut short goes on where it stopped."""
         self.reading = part["path"]
         shown = night_text.numbered(part, trouble)
-        answer = await self.request(night_text.FIND, shown)
-        if answer is None:
-            return
-        found, good = night_text.findings(answer), 0
+        if not self.begun or self.begun["digest"] != part["digest"]:
+            answer = await self.request(night_text.FIND, shown)
+            if answer is None:
+                return
+            self.begun = {"digest": part["digest"], "finds": night_text.findings(answer), "good": 0, "judged": answer != ""}
         whole = await asyncio.to_thread(self.source().text, part["path"])
-        for find in found:
+        while self.begun["finds"]:
+            find = self.begun["finds"][0]
             _, problem = night_text.changed(part["path"], whole, find["before"], find["after"])
             verdict = None if problem else await self.request(night_text.DOUBT, f"{shown}\n\n{night_text.as_claim(find)}")
             if not problem and verdict is None:
-                return  # stopped in the middle: the part is read again another time
+                return  # stopped in the middle
+            self.begun["finds"].pop(0)
             if not problem and night_text.is_real(verdict):
-                good += await asyncio.to_thread(self.keep, find | {"path": part["path"], "line": night_text.line_of(whole, find["before"])})
+                good = await asyncio.to_thread(self.keep, find | {"path": part["path"], "line": night_text.line_of(whole, find["before"])})
+                self.begun["good"] += good
+                self.count(found=good)
             else:
                 self.count(thrown=1)
+        judged, good, self.begun, self.reading = self.begun["judged"], self.begun["good"], None, ""
         self.store.execute("INSERT OR REPLACE INTO night_read VALUES (?, ?, ?)", (part["digest"], part["path"], self.clock()))
-        self.count(parts=1, found=good)
-        self.trail.appendleft({"path": part["path"], "line": part["first"], "lines": len(part["lines"]), "found": good})
-        self.reading = ""
+        self.count(**({"parts": 1} if judged else {"skipped": 1}))
+        if judged:
+            self.trail.appendleft({"path": part["path"], "line": part["first"], "lines": len(part["lines"]), "found": good})
 
     async def request(self, system: str, words: str) -> str | None:
-        """One question to the AI, inside the limits of the night. None when none may be asked, or none came back."""
+        """One question to the AI. None when none may be asked or none came back (it is asked again later), "" when
+        the service doesn't answer this one: refused, or cut off twice."""
+        for most in (ANSWER_TOKENS, LONG_ANSWER_TOKENS):
+            reply = await self.ask_once(system, words, most)
+            if isinstance(reply, str) or reply is None:
+                return reply
+            if reply.stop_reason not in CUT_OFF:
+                return "" if reply.stop_reason == "refusal" else reply.text
+        return ""
+
+    async def ask_once(self, system: str, words: str, most: int):
+        """The reply, inside the limits of the night; else what `request` gives back."""
         run, ai, chosen = self.run(), self.ai(), self.choice()
-        if not run or not ai or self.watcher.halted():
+        if not run or not ai or self.paused():
             return None
         price = self.price(ai)
-        if price is not None and (run["dollars"] or 0) + (
-                len(system + words) / CHARS_PER_TOKEN * price[0] + ANSWER_TOKENS * price[1]) / 1e6 > chosen["cents"] / 100:
-            self.end("done", f"The most for one night (${chosen['cents'] / 100:.2f}) is reached.")
+        if price is not None and self.so_far()["dollars"] + (
+                len(system + words) / CHARS_PER_TOKEN * price[0] + most * price[1]) / 1e6 > chosen["cents"] / 100:
+            self.end("done", self.too_dear(chosen))
             return None
         try:
             reply = await self.ask([{"role": "user", "content": words}], system=system, model=ai["model"], provider=ai["provider"],
-                                   max_tokens=ANSWER_TOKENS, timeout=180, retries=0, api_key=env_var("ANTHROPIC_API_KEY"),
+                                   max_tokens=most, timeout=180, retries=0, api_key=env_var("ANTHROPIC_API_KEY"),
                                    log_usage=partial(usage.log_usage, self.ctx.main_db, "growth_night"))
         except llm.LLMUnavailable as error:
             self.rests += 1
@@ -361,14 +426,18 @@ class NightShift:
                          if error.kind == "limit" else "No connection to the service.")
             return None
         except llm.LLMError as error:
-            self.end("failed", refused(str(error), ai))
-            self.ctx.log.warning("Growth's night shift ended: %s", providers.redact(str(error), "")[:200])
-            return None
-        self.rests = 0
+            self.refusals += 1
+            why, for_good = refused(str(error), ai)
+            self.ctx.log.warning("Growth's night shift was refused: %s", providers.redact(str(error), "")[:200])
+            if for_good or self.refusals >= MOST_REFUSED:
+                self.end("failed", why)
+                return None
+            return ""
+        self.rests = self.refusals = 0
         counts = reply.usage
         self.count(requests=1, tokens_in=counts.input_tokens + counts.cache_read_input_tokens + counts.cache_creation_input_tokens,
                    tokens_out=counts.output_tokens, dollars=reply.dollars)
-        return reply.text
+        return reply
 
     def count(self, **more):
         """Adds to what this night did so far. dollars stays empty while no price is known."""
@@ -402,9 +471,11 @@ class NightShift:
 
     def settle(self):
         """A finding whose old lines are gone from the source is done, whoever did it."""
-        source = self.source()
-        files = source.files() if source else {}
-        for find in rows(self.store, "SELECT id, path, before FROM night_finds WHERE state='open'"):
+        open_finds, source = rows(self.store, "SELECT id, path, before FROM night_finds WHERE state='open'"), self.source()
+        if not open_finds or not source or (source.root and looked_at(source.root)):
+            return
+        files = source.files()
+        for find in open_finds:
             if files and (find["path"] not in files or night_text.line_of(source.text(find["path"]), find["before"]) is None):
                 self.store.execute("UPDATE night_finds SET state='done', decided=? WHERE id=?", (self.clock(), find["id"]))
 
@@ -423,8 +494,10 @@ class NightShift:
         if action == "night_set":
             self.set(value)
         if action == "night_start":
-            if problem := self.cannot():
+            if problem := self.cannot() or self.enough():
                 raise ValueError(problem)
+            if self.paused():
+                raise ValueError("Growth is paused. Let it go on first.")
             if not self.run():
                 self.begin("you", self.clock() + 6 * 3600)
         if action == "night_stop":
@@ -532,10 +605,15 @@ class NightShift:
         if not nights:
             return ""
         last = nights[0]
-        looked = f"I read {last['parts']} part{'s' * (last['parts'] != 1)} of my own code"
-        found = f"found {last['found']} thing{'s' * (last['found'] != 1)} to fix" if last["found"] else "found nothing wrong"
-        fixed = f" {last['fixed']} fix{'es are' if last['fixed'] != 1 else ' is'} ready on the branch {BRANCH}." if last["fixed"] else ""
-        return f"{looked} and {found}.{fixed}" if last["parts"] else f"I didn't get to read anything. {last['why']}"
+        done = rows(self.store, "SELECT SUM(parts) AS parts, SUM(found) AS found, SUM(fixed) AS fixed, SUM(skipped) AS skipped "
+                                "FROM night_runs WHERE night=?", last["night"])[0]
+        silent = f" The AI gave no whole answer for {done['skipped']}." if done["skipped"] else ""
+        if not done["parts"]:
+            return f"I didn't get to read anything.{silent} {last['why']}"
+        looked = f"I read {done['parts']} part{'s' * (done['parts'] != 1)} of my own code"
+        found = f"found {done['found']} thing{'s' * (done['found'] != 1)} to fix" if done["found"] else "found nothing wrong"
+        fixed = f" {done['fixed']} fix{'es are' if done['fixed'] != 1 else ' is'} ready on the branch {BRANCH}." if done["fixed"] else ""
+        return f"{looked} and {found}.{silent}{fixed}"
 
 
 def night_of(now: float) -> str:
@@ -543,13 +621,13 @@ def night_of(now: float) -> str:
     return (datetime.fromtimestamp(now) - timedelta(hours=12)).date().isoformat()
 
 
-def refused(words: str, ai: dict) -> str:
-    """A refusal of the service in plain words, with what to do."""
+def refused(words: str, ai: dict) -> tuple[str, bool]:
+    """A refusal of the service in plain words, with what to do, and whether the next question will be refused too."""
     low = words.lower()
     if "401" in low or "403" in low or "api key" in low or "authentication" in low:
-        return f"{ai['name']} rejected the key. Paste it again."
+        return f"{ai['name']} rejected the key. Paste it again.", True
     if "404" in low or "not found" in low or "does not exist" in low:
-        return f"{ai['name']} doesn't have the model {ai['model']} any more. Choose another one."
+        return f"{ai['name']} doesn't have the model {ai['model']} any more. Choose another one.", True
     if "credit" in low or "billing" in low or "quota" in low or "402" in low:
-        return f"{ai['name']} has no credit left."
-    return f"{ai['name']} refused the request. Choose another model."
+        return f"{ai['name']} has no credit left.", True
+    return f"{ai['name']} refused the request. Choose another model.", False

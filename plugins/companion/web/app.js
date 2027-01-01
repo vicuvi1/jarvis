@@ -868,7 +868,7 @@ function onEvent(event) {
     if (tab === "chat" && !$("start").hidden) showHome();
   }
   else if (event.type === "ring") showRing(event);
-  else if (event.type === "ring_over") ringing?.id === event.id && stopRinging();
+  else if (event.type === "ring_over") ringOver(event.id);
   else if (event.type === "approvals") showApprovals(event.approvals);
   else if (event.type === "job") {
     clearTimeout(refreshSoon);

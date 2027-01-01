@@ -19,9 +19,10 @@ const val SILENCE_MS = 10 * 60000 // the PC says something every four minutes (A
 /**
  * One quiet connection to the PC on which calls and notes arrive while the app is closed (GET
  * /api/app/events). Used once: after it is over make a new one. Both functions are called on the main thread.
+ * since: the newest note this phone has seen; the PC first sends those it missed.
  */
-class Inbox(private val origin: String, private val token: String, private val got: (FromInbox) -> Unit,
-            private val over: (status: Int) -> Unit) {
+class Inbox(private val origin: String, private val token: String, private val since: Long,
+            private val got: (FromInbox) -> Unit, private val over: (status: Int) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
 
     @Volatile private var line: HttpURLConnection? = null
@@ -33,7 +34,7 @@ class Inbox(private val origin: String, private val token: String, private val g
         thread(name = "jarvis-inbox") {
             var status = 0
             try {
-                val ours = request(origin, token, "/api/app/events").also { line = it }
+                val ours = request(origin, token, "/api/app/events?since=$since").also { line = it }
                 ours.readTimeout = SILENCE_MS
                 status = ours.responseCode
                 if (status == HttpURLConnection.HTTP_OK) ours.inputStream.bufferedReader().forEachLine(::take)

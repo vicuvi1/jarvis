@@ -56,9 +56,11 @@ class MessagesTest {
             readInbox("""data: {"type":"notice","title":"Jarvis","body":"Your timer is over.","tab":"../x"}"""))
         assertEquals(FromInbox.Notice("Jarvis", "I called you.", "chat", "ring"),
             readInbox("""data: {"type":"notice","title":"Jarvis","body":"I called you.","tab":"chat","tag":"ring"}"""))
+        assertEquals(1798761600123, (readInbox("""data: {"type":"notice","title":"Jarvis","body":"Later.","id":1798761600123}""") as FromInbox.Notice).id)
+        assertEquals(FromInbox.Seen(1798761600123), readInbox("""data: {"type":"seen","id":1798761600123}"""))
         assertEquals(FromInbox.Unpaired, readInbox("""data: {"type":"bye"}"""))
         for (wrong in listOf("", ": still here", "data: ", "data: {", """data: {"type":"closing"}""", """data: {"type":"ring","id":"a b"}""",
-            """{"type":"bye"}""", """data: {"type":"notice","title":"x"}""")) assertNull(wrong, readInbox(wrong))
+            """{"type":"bye"}""", """data: {"type":"notice","title":"x"}""", """data: {"type":"seen"}""")) assertNull(wrong, readInbox(wrong))
         assertNull(goodRing("../../x"))
         assertEquals(id, goodRing(id))
     }

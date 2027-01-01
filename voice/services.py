@@ -179,7 +179,7 @@ class AzureVoice(KeyVoice):
                                              "X-Microsoft-OutputFormat": "raw-24khz-16bit-mono-pcm"}}
 
     def refusal(self, reply: httpx.Response) -> Refused:
-        if reply.status_code == 429 or "quota" in reply.text.lower():
+        if "quota" in reply.text.lower():  # a 429 alone is only "not so fast"
             return UsedUp()
         return KeyRefused() if reply.status_code in (401, 403) else Refused()
 

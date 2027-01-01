@@ -251,8 +251,9 @@ def check_names(steps: list[dict], known: set[str]):
                              "which no step saves.")
 
 
-def describe(step: dict) -> str:
-    """The step in plain words, for the yes card and for what went wrong."""
+def describe(step: dict, typed: bool = True) -> str:
+    """The step in plain words. typed: also the text it types, for the yes card and the page; Claude, the voice and
+    what went wrong get the words without it."""
     kind = step["do"]
     if kind == "click":
         how = {"left": "Click", "right": "Right-click", "double": "Double-click"}[step["button"]]
@@ -260,6 +261,8 @@ def describe(step: dict) -> str:
     if kind == "type":
         if step.get("private"):
             return "Type your private text"
+        if not typed:
+            return "Type the saved text"
         text = " ".join(step["text"].split())
         return f"Type “{text[:60]}{'…' if len(text) > 60 else ''}”"
     if kind == "arrange":
@@ -277,12 +280,12 @@ def describe(step: dict) -> str:
     if kind == "ai":
         return f"Ask Claude: “{short(step['prompt'])}”"
     if kind == "if":
-        text = f"If {step['test']}: " + "; ".join(describe(one) for one in step["then"])
+        text = f"If {step['test']}: " + "; ".join(describe(one, typed) for one in step["then"])
         if step.get("else"):
-            text += "; otherwise: " + "; ".join(describe(one) for one in step["else"])
+            text += "; otherwise: " + "; ".join(describe(one, typed) for one in step["else"])
         return text
     if kind == "parallel":
-        return "At the same time: " + ", ".join(describe(one) for one in step["steps"])
+        return "At the same time: " + ", ".join(describe(one, typed) for one in step["steps"])
     if kind == "check":
         return f"Check that {step['test']}"
     if kind == "start_job":

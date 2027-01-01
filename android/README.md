@@ -9,7 +9,8 @@ screens; the app adds what a page can't do:
 - It keeps clear of the phone's bars and the keyboard, opens the camera, the photo picker and files, and
   saves files from the PC in Downloads.
 - **It rings when Jarvis calls**, also while it is closed and the phone is locked (`Inbox`, `RingService`,
-  `RingActivity`): it asks your PC itself, so no Google service is needed.
+  `RingActivity`): it asks your PC itself, so no Google service is needed. What it missed while your PC or the phone was
+  out of reach comes as a note once they find each other again.
 - At the first start it scans the code of the PC's panel "Your phone".
 
 The page and the app talk through one door: `window.jarvisApp` (`Bridge.kt`, and
@@ -120,7 +121,6 @@ after a while).
   at the media volume.
 - When Jarvis calls and nothing rings: open the app once (Android lets nothing start before that), allow notifications and
   "no battery limits", and press "Check the calls" under Your phone at the PC.
-- Timers and answers don't come as notifications while the app is closed yet: a web page's push service does
-  not exist inside an app. A call does.
+- Timers, finished tasks and late answers come as notifications while the app is closed, over the same connection as its calls.
 - Fonts: Source Serif 4 and Urbanist (SIL Open Font License), converted from the page's own files
   (`web/fonts`, `ui/web/fonts`) to `.ttf`, because Android can't read `.woff2`.

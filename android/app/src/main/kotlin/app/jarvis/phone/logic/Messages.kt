@@ -106,8 +106,10 @@ sealed interface FromInbox {
     /** Jarvis calls. secs: how long it still rings. */
     data class Ring(val id: String, val words: String, val secs: Int) : FromInbox
     data class Over(val id: String) : FromInbox
-    /** tag: a newer one with the same tag takes its place. */
-    data class Notice(val title: String, val body: String, val tab: String, val tag: String) : FromInbox
+    /** tag: a newer one with the same tag takes its place. id: the PC's number for it, higher than those before; 0 from an older PC. */
+    data class Notice(val title: String, val body: String, val tab: String, val tag: String, val id: Long = 0) : FromInbox
+    /** This phone has now heard of everything up to this note. */
+    data class Seen(val id: Long) : FromInbox
     data object Unpaired : FromInbox
 }
 
@@ -125,7 +127,8 @@ fun readInbox(line: String): FromInbox? {
                 message.optInt("secs", 30).coerceIn(1, LONGEST_RING_SECS))
             "ring_over" -> FromInbox.Over(ringId(message))
             "notice" -> FromInbox.Notice(message.getString("title").take(100), message.getString("body").take(1000),
-                message.optString("tab").takeIf { TAB.matches(it) } ?: "home", message.optString("tag").take(40))
+                message.optString("tab").takeIf { TAB.matches(it) } ?: "home", message.optString("tag").take(40), message.optLong("id"))
+            "seen" -> FromInbox.Seen(message.getLong("id"))
             "bye" -> FromInbox.Unpaired
             else -> null
         }

@@ -2081,6 +2081,7 @@ class Worker:
                                      f"({error.kind}). Trying again in {delay} s")
             await self.waiting_for(self.brain_name)
             await asyncio.sleep(delay)
+            await self.wait_while_paused()
             await self.check_pause()
             await self.waiting_for("")
 

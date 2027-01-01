@@ -189,6 +189,60 @@ def test_two_pcs_share_one_free_amount(pcs):
         assert not letters.take("azure", "x" * 9000) and not cartesia.take("x" * 900)
         assert letters.card("azure")["used"] == almost and cartesia.credits()["used"] == 18_500
         assert letters.spoken().get("azure", {"letters": 0})["letters"] == 0, "each PC tells only its own"
+    for file in (desktop.keys.folder()).iterdir():
+        file.unlink()  # the other PC switched it off, or the cloud drive is away
+    with laptop.here():
+        laptop.keys.look()
+        assert letters.card("azure")["used"] == almost and cartesia.credits()["used"] == 18_500, "they were used all the same"
+
+
+def test_a_service_without_its_key_never_overwrites_the_key(pcs):
+    """Settings went from PC to PC without keys: that PC has the service and no key for it."""
+    desktop, laptop = pcs
+    with desktop.here():
+        grok = providers.add(desktop.settings, GROK)
+    laptop.settings.set("providers", [grok])
+    switch_on(laptop), switch_on(desktop)
+    laptop.look(), desktop.look()
+    assert desktop.key(f"provider.{grok['id']}") == laptop.key(f"provider.{grok['id']}") == "xai-secret-1"
+    assert not laptop.keys.fits(f"account.{grok['id']}", {"gone": False, "value": {"key": "no-key", "models": [grok]}})
+
+
+def test_an_older_list_of_services_takes_no_key_away(pcs):
+    desktop, laptop = pcs
+    with desktop.here():
+        grok = providers.add(desktop.settings, GROK)
+    switch_on(desktop), switch_on(laptop)
+    laptop.settings.set("providers", [])  # an older settings file was imported
+    for _ in range(2):
+        laptop.look(), desktop.look()
+    assert desktop.settings.get("providers") == [grok] and desktop.key(f"provider.{grok['id']}") == "xai-secret-1"
+
+
+def test_a_voice_comes_with_its_key(pcs):
+    desktop, laptop = pcs
+    desktop.save(VOICE_KEYS["azure"], "azure-1")
+    desktop.settings.set("voice_room", {"azure": {"region": "northeurope", "voice": "en-US-AvaNeural", "voice_ro": "ro-RO-EmilNeural", "speed": 80}})
+    switch_on(desktop), switch_on(laptop)
+    assert laptop.settings.get("voice_room") == {"azure": {"region": "northeurope", "voice": "en-US-AvaNeural", "voice_ro": "ro-RO-EmilNeural"}}
+    laptop.settings.set("voice_room", {"azure": {"region": "northeurope", "voice": "en-GB-SoniaNeural"}})
+    desktop.save(VOICE_KEYS["azure"], "azure-2")
+    desktop.settings.set("voice_room", {"azure": {"region": "westus", "voice": "en-US-AvaNeural"}})
+    desktop.look(), laptop.look()
+    assert laptop.settings.get("voice_room")["azure"] == {"region": "westus", "voice": "en-GB-SoniaNeural"}, "its own choice stays"
+
+
+def test_another_folder_gets_the_file_and_the_old_one_keeps_none(pcs, tmp_path):
+    desktop, _ = pcs
+    desktop.save(CLAUDE_KEY, "sk-ant-1")
+    folder = [tmp_path / "one"]
+    desktop.keys.folder = lambda: folder[0]
+    switch_on(desktop)
+    with desktop.here():
+        desktop.keys.leave_folder()
+        folder[0] = tmp_path / "two"
+        desktop.keys.look()
+    assert not list((tmp_path / "one").iterdir()) and len(list((tmp_path / "two").iterdir())) == 1
 
 
 def test_every_key_of_a_plugin_is_sorted(pcs):

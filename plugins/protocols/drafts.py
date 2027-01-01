@@ -80,8 +80,7 @@ def for_claude(steps: list[dict], own: list[dict]) -> list[dict]:
     for step in steps:
         if step["do"] in NOT_IN_DRAFTS:
             own.append(step)
-            what = "Type the saved text" if step["do"] == "type" else describe(step)
-            shown.append({"do": "keep", "number": len(own), "what": what})
+            shown.append({"do": "keep", "number": len(own), "what": describe(step, typed=False)})
         else:
             shown.append(step | {branch: for_claude(step[branch], own) for branch in BRANCHES if step.get(branch)})
     return shown

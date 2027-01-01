@@ -98,6 +98,7 @@ TEST_AFTER_SECS = 120
 TEST_SLEEP_AFTER_SECS = 10
 SLEEP_AFTER_SECS = 30
 ASLEEP_SECS = 10 * 60  # nobody touched the PC for so long after "good night"
+SLEEP_LATER_SECS = 30 * 60  # so long after the night shift it still waits for that
 MIN_VOLUME_AFTER = 35
 SNOOZE_WORDS = re.compile(r"\bsnooze\b|more minutes", re.IGNORECASE)
 UP_WORDS = re.compile(r"\b(up|awake|stop|off|ok|okay|yes)\b", re.IGNORECASE)
@@ -327,6 +328,7 @@ class MorningPlugin(BasePlugin):
         self.holding_pc = False
         self.going_to_sleep: asyncio.Task | None = None
         self.sleep_later = False
+        self.sleep_until = 0.0  # Growth is done: till then the PC may fall asleep as soon as nobody touches it
         self.unsubscribe = [self.ctx.bus.subscribe("heard", self.on_heard),
                             self.ctx.bus.subscribe("snooze", self.on_snooze),
                             self.ctx.bus.subscribe("phone_reply", self.on_phone_reply),
@@ -472,6 +474,7 @@ class MorningPlugin(BasePlugin):
         come back in the morning."""
         if self.ringing:
             return
+        await self.sleep_when_quiet()
         stamp = now.timestamp()
         if self.ring_later_at and stamp >= self.ring_later_at:
             self.ring_later_at = 0.0
@@ -1040,10 +1043,18 @@ class MorningPlugin(BasePlugin):
         return " ".join(parts)
 
     async def on_night_shift_over(self, event):
-        """Growth is done with its work of the night: now the PC may sleep, unless somebody is up again."""
-        if self.sleep_later and seconds_since_input() >= ASLEEP_SECS and not self.waking_up():
-            await asyncio.to_thread(put_pc_to_sleep)
+        """Growth is done with its work of the night: now the PC may sleep."""
+        if self.sleep_later:
+            self.sleep_until = time.time() + SLEEP_LATER_SECS
         self.sleep_later = False
+        await self.sleep_when_quiet()
+
+    async def sleep_when_quiet(self):
+        """After the night shift, once nobody touched the PC for a while. Somebody who is up again keeps it on."""
+        if time.time() < self.sleep_until and seconds_since_input() >= ASLEEP_SECS:
+            self.sleep_until = 0.0
+            if not self.waking_up():
+                await asyncio.to_thread(put_pc_to_sleep)
 
     def waking_up(self) -> bool:
         """The alarm rings, or is about to: a PC that falls asleep now would only have to wake up again."""

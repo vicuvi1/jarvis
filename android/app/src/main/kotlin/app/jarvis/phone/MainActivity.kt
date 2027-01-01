@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var origin = ""
     private var failed = false
     private var shown = false // the page has spoken since it was loaded, so it hears what the app says
+    private var inFront = false
     private var fresh = false // the page was loaded by the app: there is nothing to go back to
     private var safe = "" // where the phone's bars are, as the page was told last
     private var keyboardMoves = false
@@ -121,6 +122,7 @@ class MainActivity : ComponentActivity() {
         val ring = goodRing(intent.getStringExtra(RING)).takeIf { savedInstanceState == null }
         overTheLock(ring != null)
         RingService.overTheLock = { overTheLock(true) }
+        RingService.pageRings = { inFront && shown && !failed }
         if (ring == null) load(intent.getStringExtra(PAIRING_CODE)) else answer(ring)
     }
 
@@ -144,12 +146,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         LineService.showLevel = true
-        RingService.pageIsOpen = true
+        inFront = true
     }
 
     override fun onStop() {
         LineService.showLevel = false
-        RingService.pageIsOpen = false
+        inFront = false
         super.onStop()
     }
 
@@ -158,6 +160,7 @@ class MainActivity : ComponentActivity() {
             LineService.toPage = null
             AppUpdate.toPage = null
             RingService.overTheLock = null
+            RingService.pageRings = null
             main.removeCallbacksAndMessages(null)
             if (LineService.now?.session?.byName == false) LineService.now?.end() // a call ends with its window
             (page.parent as ViewGroup).removeView(page)
@@ -200,6 +203,7 @@ class MainActivity : ComponentActivity() {
 
     /** code: from the QR code, for the page's own pairing. ring: Jarvis's call, which the page then takes. */
     private fun load(code: String? = null, ring: String? = null) {
+        if (ring == null) overTheLock(false) // only a call of Jarvis shows over the lock screen, never the chat
         failed = false
         shown = false
         fresh = true

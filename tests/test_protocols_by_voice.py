@@ -29,7 +29,7 @@ async def test_a_protocol_is_changed_by_saying_so(pc, pretend, jarvis):  # noqa:
 
     pretend.answers = [changed()]
     made = await pc.plugin.draft_tool({"request": "Half an hour earlier, and open Spotify at the end", "change": "morning protocol"})
-    assert made.content.startswith("Changed 'morning': 1. Open Outlook; 2. Type “my address”; 3. Click")
+    assert made.content.startswith("Changed 'morning': 1. Open Outlook; 2. Type the saved text; 3. Click")
     sent = pretend.prompts[0]
     assert '"do": "keep"' in sent and "my address" not in sent and "Type the saved text" in sent, "what the user types stays here"
     assert pc.plugin.find("morning")["steps"][-1]["do"] == "type", "nothing is saved yet"
@@ -45,6 +45,14 @@ async def test_a_protocol_is_changed_by_saying_so(pc, pretend, jarvis):  # noqa:
     assert "3. Type" in pc.plugin.earlier_steps({"name": "morning"})
     assert (await pc.plugin.undo_change_tool({"name": "morning"})).content == "morning is as it was before."
     assert [step["do"] for step in pc.plugin.find("morning")["steps"]] == ["open_app", "click", "type"]
+
+
+async def test_what_the_user_types_is_shown_to_them_and_never_told_to_claude(pc, jarvis):  # noqa: F811
+    typed = {"do": "type", "text": "my address"}
+    pc.plugin.save("morning", [OUTLOOK, typed, {"do": "if", "test": "1 == 1", "then": [typed], "else": [typed]}])
+    told = (await pc.plugin.list_tool({})).content
+    assert told.count("Type the saved text") == 3 and "my address" not in told
+    assert "my address" in pc.plugin.steps_text("morning"), "the yes card shows what will be typed"
 
 
 async def test_a_change_can_not_bring_new_clicks_or_a_wrong_name(pc, pretend):  # noqa: F811

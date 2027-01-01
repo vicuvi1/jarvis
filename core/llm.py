@@ -31,6 +31,7 @@ BINDING_BETA = "thinking-binding-controls-2026-08-01"
 # "Overloaded" (529) is no InternalServerError for the library, and an error in the middle of a streamed
 # answer has no status code, only one of these names
 BUSY = {"overloaded_error", "api_error", "timeout_error"}
+LETTERS_PER_TOKEN = 4
 STOP_REASONS = {"tool_calls": "tool_use", "stop": "end_turn", "length": "max_tokens",
                 "content_filter": "refusal"}
 
@@ -113,7 +114,7 @@ async def complete(messages: list, *, system: str, model: str, max_tokens: int,
                                     timeout, retries)
         else:
             reply = await ask_claude(messages, system, model, max_tokens, tools, effort, thinking,
-                                     fallbacks, cache, betas, client, timeout, retries, api_key, on_event)
+                                     fallbacks, cache, betas, client, timeout, retries, api_key, on_event, log_usage)
     except (anthropic.APIConnectionError, openai.APIConnectionError,
             anthropic.InternalServerError, openai.InternalServerError, httpx2.TransportError, TimeoutError) as error:
         raise LLMUnavailable("offline", str(error) or type(error).__name__) from error
@@ -136,7 +137,7 @@ async def complete(messages: list, *, system: str, model: str, max_tokens: int,
 
 
 async def ask_claude(messages, system, model, max_tokens, tools, effort, thinking, fallbacks,
-                     cache, betas, client, timeout, retries, api_key=None, on_event=None) -> Reply:
+                     cache, betas, client, timeout, retries, api_key=None, on_event=None, log_usage=None) -> Reply:
     request = {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages}
     betas = list(betas or []) + ([FALLBACK_BETA] if fallbacks else [])
     if model.startswith(("claude-opus", "claude-sonnet")):
@@ -157,9 +158,13 @@ async def ask_claude(messages, system, model, max_tokens, tools, effort, thinkin
         extra = {"fallbacks": "default"} if fallbacks else {}
         if on_event:
             async with client.beta.messages.stream(**request, betas=betas, **extra) as stream:
-                async for event in stream:
-                    on_event(event)
-                response = await stream.get_final_message()
+                try:
+                    async for event in stream:
+                        on_event(event)
+                    response = await stream.get_final_message()
+                except BaseException:  # also cancelled: what was written until then is on the bill
+                    log_part(stream, log_usage)
+                    raise
         elif betas:
             response = await client.beta.messages.create(**request, betas=betas, **extra)
         else:
@@ -174,6 +179,20 @@ async def ask_claude(messages, system, model, max_tokens, tools, effort, thinkin
     dollars = cost(response.model, usage.input_tokens, usage.output_tokens,
                    usage.cache_read_input_tokens, usage.cache_creation_input_tokens)
     return Reply(list(response.content), response.stop_reason, response.model, usage, dollars)
+
+
+def log_part(stream, log_usage: Callable[..., None] | None):
+    """The tokens of an answer that broke off. Claude counts the written ones only at the end, so those are
+    worked out from the letters that came."""
+    try:
+        begun = stream.current_message_snapshot
+    except (AssertionError, AttributeError):  # nothing came at all
+        return
+    counts = begun.usage
+    letters = sum(len(str(getattr(block, part, "") or "")) for block in begun.content for part in ("text", "thinking", "input"))
+    if log_usage:
+        log_usage(begun.model, counts.input_tokens, max(counts.output_tokens, letters // LETTERS_PER_TOKEN),
+                  counts.cache_read_input_tokens or 0, counts.cache_creation_input_tokens or 0)
 
 
 async def ask_other(messages, system, max_tokens, tools, provider, client, timeout,
