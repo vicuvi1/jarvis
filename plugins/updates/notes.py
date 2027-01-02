@@ -5,6 +5,9 @@ one). The window shows these after an update and under Settings > General > Upda
 release workflow puts the newest entry on the GitHub release page."""
 
 NOTES = [
+    {"version": "0.24.1", "date": "2027-01-02", "items": [
+        "When Jarvis works on your screen, it no longer mistakes its own typing for yours and stops the job.",
+    ]},
     {"version": "0.24.0", "date": "2027-01-01", "items": [
         "Jarvis can call your phone. Say \"Call me\", \"Call me in ten minutes\" or \"Find my phone\". The Android app rings like "
         "a real call, also when it is closed and the phone is locked.",
